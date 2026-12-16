@@ -9,6 +9,7 @@ const SearchBar = ({ value, onChange }) => {
           type="text"
           className={styles.searchBar}
           placeholder="Search"
+          aria-label="Search contacts"
           value={value}
           onChange={(e) => onChange(e.target.value)}
         />

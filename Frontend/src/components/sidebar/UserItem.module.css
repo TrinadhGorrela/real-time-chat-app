@@ -1,4 +1,9 @@
 .userItem {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
   display: flex;
   align-items: center;
   padding: 12px 15px;

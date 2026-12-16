@@ -1,14 +1,28 @@
 package com.chatapp.controller;
 
-import com.chatapp.entity.User;
-import com.chatapp.entity.Contact;
+import com.chatapp.dto.ContactRequestResponse;
+import com.chatapp.dto.FriendEmailRequest;
+import com.chatapp.dto.FriendRequest;
+import com.chatapp.dto.IdRequest;
+import com.chatapp.dto.LoginRequest;
+import com.chatapp.dto.RegisterRequest;
+import com.chatapp.dto.UpdateNameRequest;
+import com.chatapp.dto.UpdatePasswordRequest;
+import com.chatapp.dto.UserResponse;
+import com.chatapp.exception.ForbiddenException;
 import com.chatapp.service.UserService;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import jakarta.validation.Valid;
 import java.security.Principal;
-import java.util.*;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/chatapp")
@@ -17,193 +31,95 @@ public class UserController {
     @Autowired
     private UserService userService;
 
-    // ============================================
-    // 1. REGISTRATION (New User)
-    // ============================================
     @PostMapping("/adduser")
-    public ResponseEntity<?> addUser(@RequestBody User user) {
-        try {
-            User savedUser = userService.registerUser(user);
-            return ResponseEntity.ok(savedUser);
-        } catch (UserService.UserAlreadyExistsException e) {
-            return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(Map.of("message", e.getMessage()));
-        } catch (Exception e) {
-            e.printStackTrace();
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(Map.of("message", "Registration failed"));
-        }
+    public ResponseEntity<UserResponse> addUser(@Valid @RequestBody RegisterRequest request) {
+        return ResponseEntity.ok(userService.registerUser(request));
     }
 
-    // ============================================
-    // 2. LOGIN (Validate User & Generate Token)
-    // ============================================
     @PostMapping("/validateuser")
-    public ResponseEntity<?> login(@RequestBody User user) {
-        try {
-            Map<String, Object> response = userService.authenticateUser(user);
-            return ResponseEntity.ok(response);
-        } catch (Exception e) {
-            e.printStackTrace();
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(Map.of("message", "Invalid email or password"));
-        }
+    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request) throws Exception {
+        return ResponseEntity.ok(userService.authenticateUser(request));
     }
 
-    // ============================================
-    // 3. SEND FRIEND REQUEST (Requires Approval)
-    // ============================================
     @PostMapping("/request")
-    public ResponseEntity<?> sendFriendRequest(@RequestBody Map<String, String> request, Principal principal) {
-        String myEmail = principal.getName();
-        String targetEmail = request.get("approver");
-
-        try {
-            userService.sendFriendRequest(myEmail, targetEmail);
-            return ResponseEntity.ok(Map.of("message", "Friend request sent successfully!"));
-        } catch (UserService.UserNotFoundException e) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", e.getMessage()));
-        } catch (UserService.InvalidOperationException e) {
-            if (e.getMessage().equals("You cannot add yourself")) {
-                return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-            }
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", e.getMessage()));
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
-        }
+    public ResponseEntity<?> sendFriendRequest(
+            @Valid @RequestBody FriendRequest request,
+            Principal principal) {
+        userService.sendFriendRequest(principalEmail(principal), request.getApprover());
+        return ResponseEntity.ok(Map.of("message", "Friend request sent successfully!"));
     }
 
-    // ============================================
-    // 4. GET PENDING REQUESTS
-    // ============================================
     @GetMapping("/requests")
-    public ResponseEntity<List<Contact>> getMyRequests(Principal principal) {
-        String myEmail = principal.getName();
-        List<Contact> requests = userService.getPendingRequests(myEmail);
-        return ResponseEntity.ok(requests);
+    public ResponseEntity<List<ContactRequestResponse>> getMyRequests(Principal principal) {
+        return ResponseEntity.ok(userService.getPendingRequests(principalEmail(principal)));
     }
 
-    // ============================================
-    // 5. ACCEPT REQUEST
-    // ============================================
     @PostMapping("/accept")
-    public ResponseEntity<?> acceptRequest(@RequestBody Map<String, Long> request, Principal principal) {
-        String myEmail = principal.getName();
-        Long requestId = request.get("id");
-
-        boolean accepted = userService.acceptRequest(myEmail, requestId);
-        if (accepted) {
-            return ResponseEntity.ok(Map.of("message", "Friend request accepted!"));
-        }
-
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("message", "Invalid request"));
+    public ResponseEntity<?> acceptRequest(
+            @Valid @RequestBody IdRequest request,
+            Principal principal) {
+        boolean accepted = userService.acceptRequest(principalEmail(principal), request.getId());
+        return accepted
+                ? ResponseEntity.ok(Map.of("message", "Friend request accepted!"))
+                : ResponseEntity.badRequest().body(Map.of("message", "Invalid request"));
     }
 
-    // ============================================
-    // 6. GET CONTACT LIST
-    // ============================================
     @GetMapping("/mycontacts")
-    public ResponseEntity<List<User>> getContacts(Principal principal) {
-        String myEmail = principal.getName();
-        List<User> friends = userService.getContacts(myEmail);
-        return ResponseEntity.ok(friends);
+    public ResponseEntity<List<UserResponse>> getContacts(Principal principal) {
+        return ResponseEntity.ok(userService.getContacts(principalEmail(principal)));
     }
 
-    // ============================================
-    // 7. DELETE/UNFRIEND
-    // ============================================
     @PostMapping("/delete-contact")
-    public ResponseEntity<?> deleteContact(@RequestBody Map<String, String> request, Principal principal) {
-        String myEmail = principal.getName();
-        String friendEmail = request.get("friend");
-
-        if (friendEmail == null || friendEmail.trim().isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Friend email required"));
-        }
-
-        try {
-            userService.deleteContact(myEmail, friendEmail);
-            return ResponseEntity.ok(Map.of("message", "Contact removed successfully"));
-        } catch (Exception e) {
-            return ResponseEntity.status(500)
-                    .body(Map.of("message", "Error deleting contact", "error", e.getMessage()));
-        }
+    public ResponseEntity<?> deleteContact(
+            @Valid @RequestBody FriendEmailRequest request,
+            Principal principal) {
+        userService.deleteContact(principalEmail(principal), request.getFriend());
+        return ResponseEntity.ok(Map.of("message", "Contact removed successfully"));
     }
 
-    // ============================================
-    // 8. DECLINE REQUEST
-    // ============================================
     @PostMapping("/decline")
-    public ResponseEntity<?> declineRequest(@RequestBody Map<String, Long> request, Principal principal) {
-        String myEmail = principal.getName();
-        Long requestId = request.get("id");
-
-        boolean declined = userService.declineRequest(myEmail, requestId);
-        if (declined) {
-            return ResponseEntity.ok(Map.of("message", "Request declined"));
-        }
-
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(Map.of("message", "Invalid request"));
+    public ResponseEntity<?> declineRequest(
+            @Valid @RequestBody IdRequest request,
+            Principal principal) {
+        boolean declined = userService.declineRequest(principalEmail(principal), request.getId());
+        return declined
+                ? ResponseEntity.ok(Map.of("message", "Request declined"))
+                : ResponseEntity.badRequest().body(Map.of("message", "Invalid request"));
     }
 
-    // ============================================
-    // 9. CHECK STATUS
-    // ============================================
     @GetMapping("/status/check/{email}")
-    public ResponseEntity<?> checkStatus(@PathVariable String email) {
-        Map<String, Object> status = userService.checkStatus(email);
-        if (status != null) {
-            return ResponseEntity.ok(status);
-        }
-        return ResponseEntity.notFound().build();
+    public ResponseEntity<?> checkStatus(@PathVariable String email, Principal principal) {
+        Map<String, Object> status = userService.checkStatus(principalEmail(principal), email);
+        return status != null
+                ? ResponseEntity.ok(status)
+                : ResponseEntity.notFound().build();
     }
 
-    // ============================================
-    // 10. UPDATE PASSWORD
-    // ============================================
     @PostMapping("/update-password")
-    public ResponseEntity<?> updatePassword(@RequestBody Map<String, String> request, Principal principal) {
-        String myEmail = principal.getName();
-        String currentPassword = request.get("currentPassword");
-        String newPassword = request.get("newPassword");
-
-        if (currentPassword == null || newPassword == null || newPassword.trim().isEmpty()) {
-            return ResponseEntity.badRequest()
-                    .body(Map.of("message", "Both current and new passwords are required"));
-        }
-
-        try {
-            userService.updatePassword(myEmail, currentPassword, newPassword);
-            return ResponseEntity.ok(Map.of("message", "Password updated successfully"));
-        } catch (UserService.UserNotFoundException e) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", e.getMessage()));
-        } catch (UserService.UnauthorizedException e) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", e.getMessage()));
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
-        }
+    public ResponseEntity<?> updatePassword(
+            @Valid @RequestBody UpdatePasswordRequest request,
+            Principal principal) {
+        userService.updatePassword(
+                principalEmail(principal),
+                request.getCurrentPassword(),
+                request.getNewPassword());
+        return ResponseEntity.ok(Map.of("message", "Password updated successfully"));
     }
 
-    // ============================================
-    // 11. UPDATE NAME
-    // ============================================
     @PostMapping("/update-name")
-    public ResponseEntity<?> updateName(@RequestBody Map<String, String> request, Principal principal) {
-        String myEmail = principal.getName();
-        String newName = request.get("newName");
+    public ResponseEntity<?> updateName(
+            @Valid @RequestBody UpdateNameRequest request,
+            Principal principal) {
+        UserResponse updated = userService.updateName(principalEmail(principal), request.getNewName());
+        return ResponseEntity.ok(Map.of(
+                "message", "Name updated successfully",
+                "newName", updated.getName()));
+    }
 
-        if (newName == null || newName.trim().isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("message", "New name is required"));
+    private String principalEmail(Principal principal) {
+        if (principal == null || principal.getName() == null || principal.getName().isBlank()) {
+            throw new ForbiddenException("Authentication required");
         }
-
-        try {
-            User updatedUser = userService.updateName(myEmail, newName);
-            return ResponseEntity.ok(Map.of("message", "Name updated successfully", "newName", updatedUser.getName()));
-        } catch (UserService.UserNotFoundException e) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", e.getMessage()));
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
-        }
+        return principal.getName();
     }
 }

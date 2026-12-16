@@ -200,14 +200,19 @@
 }
 
 .deleteBtn {
+  border: 0;
+  background: transparent;
+  padding: 0;
   cursor: pointer;
   color: #8696a0;
   opacity: 0;
   transition: opacity 0.2s;
   font-size: 10px;
+  line-height: 1;
   margin-right: 5px;
 }
-.message:hover .deleteBtn {
+.message:hover .deleteBtn,
+.message:focus-within .deleteBtn {
   opacity: 1;
 }
 .deleteBtn:hover {

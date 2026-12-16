@@ -49,10 +49,13 @@ const CustomAudioPlayer = ({ src }) => {
 
     if (isPlaying) {
       audio.pause();
+      setIsPlaying(false);
     } else {
-      audio.play();
+      audio
+        .play()
+        .then(() => setIsPlaying(true))
+        .catch(() => setIsPlaying(false));
     }
-    setIsPlaying(!isPlaying);
   };
 
   const handleSeek = (e) => {
@@ -83,7 +86,12 @@ const CustomAudioPlayer = ({ src }) => {
       
       <div className={styles.controls}>
         <div className={styles.sliderContainer}>
-            <button className={styles.playPauseBtn} onClick={togglePlay}>
+            <button
+              type="button"
+              className={styles.playPauseBtn}
+              onClick={togglePlay}
+              aria-label={isPlaying ? "Pause audio" : "Play audio"}
+            >
                 <i className={`fa-solid ${isPlaying ? 'fa-pause' : 'fa-play'}`}></i>
             </button>
             <input
@@ -92,6 +100,7 @@ const CustomAudioPlayer = ({ src }) => {
                 max="100"
                 value={progress}
                 onChange={handleSeek}
+                aria-label="Audio playback progress"
                 className={styles.slider}
                 // Dynamic gradient for progress fill
                 style={{

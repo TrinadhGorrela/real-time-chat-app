@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { formatters } from "../../utils/dateFormatter";
-import { formatFileSize, escapeHtml, getFileIconClass, getFileIconColor } from "../../utils/fileHelpers";
+import { formatFileSize, getFileIconClass, getFileIconColor, handleFileOpen, isAllowedFileUrl, resolveFileUrl } from "../../utils/fileHelpers";
 import styles from "./MessageBubble.module.css";
 import CustomAudioPlayer from "./CustomAudioPlayer";
 
@@ -13,6 +13,7 @@ const MessageBubble = ({
 }) => {
   const timeStr = formatters.messageTime(message.timestamp);
   const isRead = message.status === "READ";
+  const fileUrl = isAllowedFileUrl(message.fileUrl) ? resolveFileUrl(message.fileUrl) : "";
 
   const [imgLoaded, setImgLoaded] = useState(false);
   const [videoLoaded, setVideoLoaded] = useState(false);
@@ -27,11 +28,18 @@ const MessageBubble = ({
     if (onMediaLoaded) onMediaLoaded();
   };
 
+  const handleKeyboardActivate = (event, action) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      action();
+    }
+  };
+
   const renderContent = () => {
     let mediaContent = null;
 
     // IMAGE
-    if (message.messageType === "IMAGE" && message.fileUrl) {
+    if (message.messageType === "IMAGE" && fileUrl) {
       mediaContent = (
         <div className={styles.imageContent}>
           {!imgLoaded && (
@@ -40,11 +48,17 @@ const MessageBubble = ({
             </div>
           )}
           <img
-            src={message.fileUrl}
+            src={fileUrl}
             alt="Image"
+            role="button"
+            tabIndex={0}
+            aria-label="View image"
             className={styles.messageImage}
             onLoad={handleImageLoad}
-            onClick={() => onMediaClick(message.fileUrl, "IMAGE")}
+            onClick={() => onMediaClick(fileUrl, "IMAGE")}
+            onKeyDown={(e) =>
+              handleKeyboardActivate(e, () => onMediaClick(fileUrl, "IMAGE"))
+            }
             style={{ display: imgLoaded ? "block" : "none" }}
             onError={(e) => {
               handleImageLoad(); // Stop spinner on error
@@ -60,11 +74,17 @@ const MessageBubble = ({
       );
     }
     // VIDEO
-    else if (message.messageType === "VIDEO" && message.fileUrl) {
+    else if (message.messageType === "VIDEO" && fileUrl) {
       mediaContent = (
         <div
+          role="button"
+          tabIndex={0}
+          aria-label="Play video"
           className={styles.videoContainer}
-          onClick={() => onMediaClick(message.fileUrl, "VIDEO")}
+          onClick={() => onMediaClick(fileUrl, "VIDEO")}
+          onKeyDown={(e) =>
+            handleKeyboardActivate(e, () => onMediaClick(fileUrl, "VIDEO"))
+          }
         >
           {!videoLoaded && (
             <div className={styles.loadingOverlay}>
@@ -72,7 +92,7 @@ const MessageBubble = ({
             </div>
           )}
           <video
-            src={message.fileUrl}
+            src={fileUrl}
             className={styles.messageVideo}
             preload="metadata"
             muted
@@ -87,13 +107,13 @@ const MessageBubble = ({
       );
     }
     // AUDIO
-    else if (message.messageType === "AUDIO" && message.fileUrl) {
+    else if (message.messageType === "AUDIO" && fileUrl) {
       mediaContent = (
         <div
           className={styles.audioContent}
           style={{ minWidth: "250px", padding: "10px" }}
         >
-          <CustomAudioPlayer src={message.fileUrl} />
+          <CustomAudioPlayer src={fileUrl} />
         </div>
       );
     }
@@ -104,8 +124,20 @@ const MessageBubble = ({
     ) {
       mediaContent = (
         <div
+          role="button"
+          tabIndex={fileUrl ? 0 : undefined}
+          aria-label={`Open ${message.fileName}`}
           className={isOwn ? styles.fileContentOwn : styles.fileContentOther}
-          onClick={() => window.open(message.fileUrl, "_blank")}
+          onClick={() => {
+            if (fileUrl) handleFileOpen(fileUrl, message.fileName);
+          }}
+          onKeyDown={(e) => {
+            if (fileUrl) {
+              handleKeyboardActivate(e, () =>
+                handleFileOpen(fileUrl, message.fileName),
+              );
+            }
+          }}
         >
           <div className={styles.fileIcon}>
             <i
@@ -144,10 +176,9 @@ const MessageBubble = ({
           <span
             className={styles.messageText}
             style={mediaContent ? { marginTop: "5px", display: "block" } : {}}
-            dangerouslySetInnerHTML={{
-              __html: escapeHtml(message.content),
-            }}
-          />
+          >
+            {message.content}
+          </span>
         )}
       </div>
     );
@@ -161,14 +192,18 @@ const MessageBubble = ({
         {renderContent()}
         <div className={styles.msgMeta}>
           {isOwn && message.id && !String(message.id).startsWith("temp") && (
-            <i
-              className={`fa-solid fa-trash ${styles.deleteBtn}`}
+            <button
+              type="button"
+              className={styles.deleteBtn}
               onClick={(e) => {
                 e.stopPropagation();
                 onDelete(message.id);
               }}
+              aria-label="Delete message"
               title="Delete"
-            />
+            >
+              <i className="fa-solid fa-trash"></i>
+            </button>
           )}
           {timeStr && <span className={styles.msgTime}>{timeStr}</span>}
           {isOwn && (

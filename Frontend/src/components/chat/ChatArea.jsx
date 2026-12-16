@@ -10,9 +10,19 @@ import ConfirmModal from "../modals/ConfirmModal";
 import MediaModal from "../modals/MediaModal";
 import chatService from "../../services/chatService";
 import authService from "../../services/authService";
+import { getErrorMessage } from "../../utils/errorMessage";
 import styles from "./ChatArea.module.css";
 
-const ChatArea = ({ activeContact, onDeleteFriend, onBack, onMessageSent }) => {
+const isWindowActive = () =>
+  document.visibilityState === "visible" && document.hasFocus();
+
+const ChatArea = ({
+  activeContact,
+  onError,
+  onDeleteFriend,
+  onBack,
+  onMessageSent,
+}) => {
   const { user } = useAuth();
   const { connected, subscribe, send } = useWebSocket();
   const [messages, setMessages] = useState([]);
@@ -35,11 +45,14 @@ const ChatArea = ({ activeContact, onDeleteFriend, onBack, onMessageSent }) => {
   }
 
   const messagesEndRef = useRef(null);
-  const typingTimeoutRef = useRef(null);
+  const incomingTypingTimeoutRef = useRef(null);
+  const outgoingTypingTimeoutRef = useRef(null);
+  const hasUnreadIncomingRef = useRef(false);
 
   const activeContactRef = useRef(activeContact);
   useEffect(() => {
     activeContactRef.current = activeContact;
+    hasUnreadIncomingRef.current = false;
   }, [activeContact]);
 
   useEffect(() => {
@@ -51,7 +64,10 @@ const ChatArea = ({ activeContact, onDeleteFriend, onBack, onMessageSent }) => {
         activeContact.email.toLowerCase(),
       )
       .then((h) => setMessages(h || []))
-      .catch(console.error)
+      .catch((error) => {
+        setMessages([]);
+        onError?.(getErrorMessage(error, "Failed to load chat history"));
+      })
       .finally(() => setLoading(false));
     authService
       .checkStatus(activeContact.email)
@@ -59,12 +75,38 @@ const ChatArea = ({ activeContact, onDeleteFriend, onBack, onMessageSent }) => {
       .catch(() => {});
 
     if (connected) {
+      if (isWindowActive()) {
+        hasUnreadIncomingRef.current = false;
+        send("/app/chat.readMessage", {
+          sender: user.email,
+          receiver: activeContact.email,
+          status: "READ",
+        });
+      } else {
+        hasUnreadIncomingRef.current = true;
+      }
+    }
+  }, [activeContact, connected, onError, send, user]);
+
+  useEffect(() => {
+    if (!activeContact || !user || !connected) return;
+
+    const markVisibleChatAsRead = () => {
+      if (!hasUnreadIncomingRef.current || !isWindowActive()) return;
+      hasUnreadIncomingRef.current = false;
       send("/app/chat.readMessage", {
         sender: user.email,
         receiver: activeContact.email,
         status: "READ",
       });
-    }
+    };
+
+    window.addEventListener("focus", markVisibleChatAsRead);
+    document.addEventListener("visibilitychange", markVisibleChatAsRead);
+    return () => {
+      window.removeEventListener("focus", markVisibleChatAsRead);
+      document.removeEventListener("visibilitychange", markVisibleChatAsRead);
+    };
   }, [activeContact, connected, send, user]);
 
   useEffect(() => {
@@ -73,7 +115,27 @@ const ChatArea = ({ activeContact, onDeleteFriend, onBack, onMessageSent }) => {
     const myEmail = user.email.toLowerCase();
 
     const messageSub = subscribe(`/topic/private/${myEmail}`, (frame) => {
-      const msg = JSON.parse(frame.body);
+      let msg;
+      try {
+        msg = JSON.parse(frame.body);
+      } catch {
+        return;
+      }
+
+      if (msg.type === "READ_RECEIPT") {
+        const reader = msg.reader?.toLowerCase();
+        if (reader && reader === activeContactRef.current?.email?.toLowerCase()) {
+          setMessages((prevMessages) =>
+            prevMessages.map((m) =>
+              m.sender?.toLowerCase() === myEmail &&
+              m.receiver?.toLowerCase() === reader
+                ? { ...m, status: "READ" }
+                : m,
+            ),
+          );
+        }
+        return;
+      }
 
       // Handle all message updates in one place
       setMessages((prev) => {
@@ -89,7 +151,8 @@ const ChatArea = ({ activeContact, onDeleteFriend, onBack, onMessageSent }) => {
             (m) =>
               typeof m.id === "string" &&
               m.id.startsWith("temp_") &&
-              m.content === msg.content,
+              m.content === msg.content &&
+              (m.fileName || "") === (msg.fileName || ""),
           );
           if (tempIdx !== -1) {
             const next = [...prev];
@@ -106,32 +169,50 @@ const ChatArea = ({ activeContact, onDeleteFriend, onBack, onMessageSent }) => {
         return [...prev, msg];
       });
 
-      // Auto-mark as read only if from active contact
+      // Auto-mark as read only if from active contact AND window/tab is actively viewed
       if (
         msg.sender?.toLowerCase() ===
         activeContactRef.current?.email?.toLowerCase()
       ) {
-        send("/app/chat.readMessage", {
-          sender: user.email,
-          receiver: activeContactRef.current.email,
-          status: "READ",
-        });
+        if (isWindowActive()) {
+          hasUnreadIncomingRef.current = false;
+          send("/app/chat.readMessage", {
+            sender: user.email,
+            receiver: activeContactRef.current.email,
+            status: "READ",
+          });
+        } else {
+          hasUnreadIncomingRef.current = true;
+        }
       }
     });
 
     const typingSub = subscribe(`/topic/typing/${myEmail}`, (frame) => {
-      const data = JSON.parse(frame.body);
+      let data;
+      try {
+        data = JSON.parse(frame.body);
+      } catch {
+        return;
+      }
       if (data.sender === activeContactRef.current?.email?.toLowerCase()) {
         setTyping(data.isTyping);
-        clearTimeout(typingTimeoutRef.current);
+        clearTimeout(incomingTypingTimeoutRef.current);
         if (data.isTyping) {
-          typingTimeoutRef.current = setTimeout(() => setTyping(false), 4000);
+          incomingTypingTimeoutRef.current = setTimeout(
+            () => setTyping(false),
+            4000,
+          );
         }
       }
     });
 
     const statusSub = subscribe("/topic/status", (frame) => {
-      const s = JSON.parse(frame.body);
+      let s;
+      try {
+        s = JSON.parse(frame.body);
+      } catch {
+        return;
+      }
       const currentContactEmail =
         activeContactRef.current?.email?.toLowerCase();
       if (s.email?.toLowerCase() === currentContactEmail) {
@@ -163,23 +244,21 @@ const ChatArea = ({ activeContact, onDeleteFriend, onBack, onMessageSent }) => {
     scrollToBottom();
   }, [messages]);
 
-  useEffect(() => {
-    const handleReadReceipt = () => {
-      setMessages((prevMessages) =>
-        prevMessages.map((m) =>
-          m.sender?.toLowerCase() === user?.email?.toLowerCase()
-            ? { ...m, status: "READ" }
-            : m,
-        ),
-      );
-    };
-
-    window.addEventListener("messages-read", handleReadReceipt);
-    return () => window.removeEventListener("messages-read", handleReadReceipt);
-  }, [user?.email]);
+  useEffect(() => () => {
+    if (incomingTypingTimeoutRef.current) {
+      clearTimeout(incomingTypingTimeoutRef.current);
+    }
+    if (outgoingTypingTimeoutRef.current) {
+      clearTimeout(outgoingTypingTimeoutRef.current);
+    }
+  }, []);
 
   const sendMessage = (content, fileData = null) => {
-    if (!activeContact || !user || !connected) return;
+    if (!activeContact || !user) return false;
+    if (!connected) {
+      onError?.("Not connected to chat server. Reconnecting...");
+      return false;
+    }
 
     const tempId = `temp_${Date.now()}`;
     const timestamp = new Date().toISOString();
@@ -195,12 +274,18 @@ const ChatArea = ({ activeContact, onDeleteFriend, onBack, onMessageSent }) => {
       fileSize: fileData?.fileSize || 0,
     };
 
+    const published = send("/app/chat", message);
+    if (!published) {
+      onError?.("Unable to send message right now. Please try again.");
+      return false;
+    }
+
     setMessages((prev) => [...prev, { ...message, id: tempId }]);
-    send("/app/chat", message);
 
     if (onMessageSent) {
       onMessageSent(activeContact.email, timestamp);
     }
+    return true;
   };
 
   const handleTyping = () => {
@@ -210,8 +295,8 @@ const ChatArea = ({ activeContact, onDeleteFriend, onBack, onMessageSent }) => {
       receiver: activeContact.email,
       isTyping: true,
     });
-    clearTimeout(typingTimeoutRef.current);
-    typingTimeoutRef.current = setTimeout(() => {
+    clearTimeout(outgoingTypingTimeoutRef.current);
+    outgoingTypingTimeoutRef.current = setTimeout(() => {
       send("/app/chat.typing", {
         sender: user.email,
         receiver: activeContact.email,
@@ -233,7 +318,7 @@ const ChatArea = ({ activeContact, onDeleteFriend, onBack, onMessageSent }) => {
       await chatService.deleteMessage(messageToDelete);
       setMessages((prev) => prev.filter((m) => m.id !== messageToDelete));
     } catch (err) {
-      console.error("Delete failed:", err);
+      onError?.(getErrorMessage(err, "Failed to delete message"));
     } finally {
       setMessageToDelete(null);
     }
@@ -249,7 +334,7 @@ const ChatArea = ({ activeContact, onDeleteFriend, onBack, onMessageSent }) => {
       await chatService.clearChat(activeContact.email);
       setMessages([]);
     } catch (err) {
-      console.error("Clear chat failed:", err);
+      onError?.(getErrorMessage(err, "Failed to clear chat"));
     } finally {
       setShowClearChatModal(false);
     }
@@ -325,7 +410,11 @@ const ChatArea = ({ activeContact, onDeleteFriend, onBack, onMessageSent }) => {
             )}
           </div>
 
-          <MessageInput onSendMessage={sendMessage} onTyping={handleTyping} />
+          <MessageInput
+            onSendMessage={sendMessage}
+            onTyping={handleTyping}
+            onError={onError}
+          />
         </>
       )}
 
@@ -361,6 +450,7 @@ const ChatArea = ({ activeContact, onDeleteFriend, onBack, onMessageSent }) => {
           fileUrl={mediaToView.fileUrl}
           type={mediaToView.type}
           onClose={() => setMediaToView(null)}
+          onError={onError}
         />
       )}
     </main>

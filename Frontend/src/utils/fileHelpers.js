@@ -37,8 +37,8 @@ export const getFileIconColor = (fileName) => {
     docx: "#2b579a",
     xls: "#217346",
     xlsx: "#217346",
-    ppt: "#d24726",
-    pptx: "#d24726",
+    ppt: "#d247a0",
+    pptx: "#d247a0",
     txt: "#666",
     mp3: "#a020f0",
     wav: "#a020f0",
@@ -58,34 +58,59 @@ export const getMessageType = (file) => {
   return "FILE";
 };
 
-export const handleFileOpen = (fileUrl, fileName) => {
-  const ext = fileName.split(".").pop().toLowerCase();
-  if (["jpg", "jpeg", "png", "gif", "webp", "pdf"].includes(ext)) {
-    const newWindow = window.open("", "_blank");
-    const isImage = ["jpg", "jpeg", "png", "gif", "webp"].includes(ext);
-    newWindow.document.write(`
-      <!DOCTYPE html><html>
-      <head><title>${fileName}</title></head>
-      <body style="margin:0;padding:20px;background:#111;display:flex;flex-direction:column;align-items:center;min-height:100vh;">
-        ${
-          isImage
-            ? `<img src="${fileUrl}" style="max-width:90vw;max-height:85vh;object-fit:contain;border-radius:8px;">`
-            : `<embed src="${fileUrl}" type="application/pdf" style="width:90vw;height:85vh;border-radius:8px;">`
-        }
-        <a href="${fileUrl}" download="${fileName}"
-           style="margin-top:15px;color:#4fc3f7;text-decoration:none;font-family:sans-serif;">
-          ⬇️ Download ${fileName}
-        </a>
-      </body></html>
-    `);
-  } else {
-    const a = document.createElement("a");
-    a.href = fileUrl;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+const getApiOrigin = () => {
+  const apiBaseUrl = import.meta.env.VITE_API_URL;
+  if (!apiBaseUrl) return window.location.origin;
+  try {
+    return new URL(apiBaseUrl, window.location.origin).origin;
+  } catch {
+    return window.location.origin;
   }
+};
+
+export const resolveFileUrl = (url) => {
+  if (!url) return url;
+  try {
+    const apiBaseUrl = import.meta.env.VITE_API_URL;
+    if (url.startsWith("/") && apiBaseUrl) {
+      return new URL(url, apiBaseUrl).toString();
+    }
+    return new URL(url, window.location.origin).toString();
+  } catch {
+    return url;
+  }
+};
+
+export const isAllowedFileUrl = (url) => {
+  try {
+    const parsed = new URL(resolveFileUrl(url), window.location.origin);
+    return (
+      ["http:", "https:"].includes(parsed.protocol) &&
+      (parsed.origin === window.location.origin || parsed.origin === getApiOrigin())
+    );
+  } catch {
+    return false;
+  }
+};
+
+export const handleFileOpen = (fileUrl, fileName) => {
+  const resolvedUrl = resolveFileUrl(fileUrl);
+  if (!isAllowedFileUrl(resolvedUrl)) return;
+
+  const name = fileName || "download";
+  const ext = name.split(".").pop().toLowerCase();
+  if (["jpg", "jpeg", "png", "gif", "webp", "pdf"].includes(ext)) {
+    window.open(resolvedUrl, "_blank", "noopener,noreferrer");
+    return;
+  }
+
+  const anchor = document.createElement("a");
+  anchor.href = resolvedUrl;
+  anchor.download = name;
+  anchor.rel = "noopener noreferrer";
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
 };
 
 export const escapeHtml = (text) => {

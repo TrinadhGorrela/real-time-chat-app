@@ -1,6 +1,8 @@
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import authService from "../../services/authService";
+import { getErrorMessage } from "../../utils/errorMessage";
+import { useModalFocus } from "../../hooks/useModalFocus";
 import styles from "./SettingsModal.module.css";
 
 const SettingsModal = ({ user, onClose }) => {
@@ -19,10 +21,12 @@ const SettingsModal = ({ user, onClose }) => {
   const [isEditingName, setIsEditingName] = useState(false);
   const [editName, setEditName] = useState(user?.name || "");
   const [nameLoading, setNameLoading] = useState(false);
+  const nameStatusTimerRef = useRef(null);
+  const dialogRef = useModalFocus(onClose);
 
-  useEffect(() => {
-    setEditName(user?.name || "");
-  }, [user]);
+  useEffect(() => () => {
+    if (nameStatusTimerRef.current) clearTimeout(nameStatusTimerRef.current);
+  }, []);
 
   const handleUpdatePassword = async (e) => {
     e.preventDefault();
@@ -57,7 +61,7 @@ const SettingsModal = ({ user, onClose }) => {
     } catch (err) {
       setPasswordStatus({
         type: "error",
-        message: err.response?.data?.message || "Failed to update password",
+        message: getErrorMessage(err, "Failed to update password"),
       });
     } finally {
       setLoading(false);
@@ -80,11 +84,15 @@ const SettingsModal = ({ user, onClose }) => {
       }
       setNameStatus({ type: "success", message: "Name updated successfully!" });
       setIsEditingName(false);
-      setTimeout(() => setNameStatus({ type: "", message: "" }), 3000);
+      if (nameStatusTimerRef.current) clearTimeout(nameStatusTimerRef.current);
+      nameStatusTimerRef.current = setTimeout(
+        () => setNameStatus({ type: "", message: "" }),
+        3000,
+      );
     } catch (err) {
       setNameStatus({
         type: "error",
-        message: err.response?.data?.message || "Failed to update name",
+        message: getErrorMessage(err, "Failed to update name"),
       });
       setEditName(user?.name || "");
     } finally {
@@ -94,10 +102,22 @@ const SettingsModal = ({ user, onClose }) => {
 
   return (
     <div className={styles.modalOverlay} onClick={onClose}>
-      <div className={styles.modalContent} onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className={styles.modalContent}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-modal-title"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className={styles.modalHeader}>
-          <h2>Settings</h2>
-          <button className={styles.closeBtn} onClick={onClose}>
+          <h2 id="settings-modal-title">Settings</h2>
+          <button
+            type="button"
+            className={styles.closeBtn}
+            onClick={onClose}
+            aria-label="Close settings"
+          >
             <i className="fa-solid fa-xmark"></i>
           </button>
         </div>
@@ -119,12 +139,15 @@ const SettingsModal = ({ user, onClose }) => {
                     value={editName}
                     onChange={(e) => setEditName(e.target.value)}
                     className={styles.nameInput}
+                    aria-label="Display name"
                     autoFocus
                     disabled={nameLoading}
                   />
                   <button
+                    type="button"
                     onClick={handleUpdateName}
                     className={styles.saveNameBtn}
+                    aria-label="Save name"
                     disabled={nameLoading || !editName.trim()}
                   >
                     {nameLoading ? (
@@ -134,11 +157,13 @@ const SettingsModal = ({ user, onClose }) => {
                     )}
                   </button>
                   <button
+                    type="button"
                     onClick={() => {
                       setIsEditingName(false);
                       setEditName(user?.name || "");
                     }}
                     className={styles.cancelNameBtn}
+                    aria-label="Cancel name edit"
                     disabled={nameLoading}
                   >
                     <i className="fa-solid fa-xmark"></i>
@@ -148,8 +173,10 @@ const SettingsModal = ({ user, onClose }) => {
                 <div className={styles.nameDisplayGroup}>
                   <h3 className={styles.userName}>{user?.name || "User"}</h3>
                   <button
+                    type="button"
                     className={styles.editNameBtn}
                     onClick={() => setIsEditingName(true)}
+                    aria-label="Edit name"
                     title="Edit Name"
                   >
                     <i className="fa-solid fa-pen"></i>
@@ -161,6 +188,7 @@ const SettingsModal = ({ user, onClose }) => {
                 <div
                   className={`${styles.statusMessage} ${styles[nameStatus.type]}`}
                   style={{ marginTop: "10px", fontSize: "0.85rem" }}
+                  aria-live="polite"
                 >
                   {nameStatus.message}
                 </div>
@@ -176,6 +204,7 @@ const SettingsModal = ({ user, onClose }) => {
             {!showPasswordForm && passwordStatus.message && (
               <div
                 className={`${styles.statusMessage} ${styles[passwordStatus.type]}`}
+                aria-live="polite"
               >
                 {passwordStatus.message}
               </div>
@@ -183,6 +212,7 @@ const SettingsModal = ({ user, onClose }) => {
 
             {!showPasswordForm ? (
               <button
+                type="button"
                 className={styles.openFormBtn}
                 onClick={() => setShowPasswordForm(true)}
               >
@@ -194,8 +224,9 @@ const SettingsModal = ({ user, onClose }) => {
                 className={styles.passwordForm}
               >
                 <div className={styles.formGroup}>
-                  <label>Current Password</label>
+                  <label htmlFor="current-password">Current Password</label>
                   <input
+                    id="current-password"
                     type="password"
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
@@ -203,8 +234,9 @@ const SettingsModal = ({ user, onClose }) => {
                   />
                 </div>
                 <div className={styles.formGroup}>
-                  <label>New Password</label>
+                  <label htmlFor="new-password">New Password</label>
                   <input
+                    id="new-password"
                     type="password"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
@@ -212,8 +244,9 @@ const SettingsModal = ({ user, onClose }) => {
                   />
                 </div>
                 <div className={styles.formGroup}>
-                  <label>Confirm Password</label>
+                  <label htmlFor="confirm-password">Confirm Password</label>
                   <input
+                    id="confirm-password"
                     type="password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
@@ -224,6 +257,7 @@ const SettingsModal = ({ user, onClose }) => {
                   <div
                     className={`${styles.statusMessage} ${styles[passwordStatus.type]}`}
                     style={{ marginTop: "15px" }}
+                    aria-live="polite"
                   >
                     {passwordStatus.message}
                   </div>

@@ -1,34 +1,45 @@
 package com.chatapp.config;
 
+import com.chatapp.entity.User;
+import com.chatapp.repository.UserRepository;
+import com.chatapp.security.JwtChannelInterceptor;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.event.EventListener;
-import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.stereotype.Component;
-import org.springframework.web.socket.config.annotation.*;
+import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
+import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
+import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 import org.springframework.web.socket.messaging.SessionConnectEvent;
 import org.springframework.web.socket.messaging.SessionDisconnectEvent;
 import org.springframework.web.socket.server.support.DefaultHandshakeHandler;
-import com.chatapp.entity.User;
-import com.chatapp.repository.UserRepository;
 
 @Configuration
 @EnableWebSocketMessageBroker
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
-    @org.springframework.beans.factory.annotation.Value("${cors.allowed-origins:http://localhost:3000,http://localhost:8081,https://localhost:3000,https://localhost:8081,http://localhost:5173,https://localhost:5173,https://real-time-chat-app-eta-roan.vercel.app}")
+    @Value("${cors.allowed-origins}")
     private String[] allowedOrigins;
+
+    private final JwtChannelInterceptor jwtChannelInterceptor;
+
+    public WebSocketConfig(JwtChannelInterceptor jwtChannelInterceptor) {
+        this.jwtChannelInterceptor = jwtChannelInterceptor;
+    }
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         registry.addEndpoint("/ws")
-                .setAllowedOriginPatterns(allowedOrigins)
+                .setAllowedOrigins(allowedOrigins)
                 .setHandshakeHandler(new DefaultHandshakeHandler())
                 .withSockJS();
     }
@@ -39,60 +50,94 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         registry.enableSimpleBroker("/topic", "/queue", "/user");
     }
 
+    @Override
+    public void configureClientInboundChannel(ChannelRegistration registration) {
+        registration.interceptors(jwtChannelInterceptor);
+    }
+
     @Component
     public static class WebSocketEventListener {
 
-        @Autowired
-        private SimpMessagingTemplate template;
-
-        @Autowired
-        private UserRepository userRepo;
+        private final SimpMessagingTemplate template;
+        private final UserRepository userRepo;
 
         private final Map<String, String> sessionUserMap = new ConcurrentHashMap<>();
+        private final Map<String, Set<String>> userSessions = new ConcurrentHashMap<>();
+
+        public WebSocketEventListener(SimpMessagingTemplate template, UserRepository userRepo) {
+            this.template = template;
+            this.userRepo = userRepo;
+        }
 
         @EventListener
         public void handleWebSocketConnectListener(SessionConnectEvent event) {
-            StompHeaderAccessor headerAccessor = StompHeaderAccessor.wrap(event.getMessage());
-            String sessionId = headerAccessor.getSessionId();
-
-            Object nativeHeaders = headerAccessor.getMessageHeaders().get(SimpMessageHeaderAccessor.NATIVE_HEADERS);
-            if (nativeHeaders instanceof Map) {
-                @SuppressWarnings("unchecked")
-                Map<String, java.util.List<String>> headers = (Map<String, java.util.List<String>>) nativeHeaders;
-                if (headers.containsKey("email")) {
-                    String email = headers.get("email").get(0);
-                    sessionUserMap.put(sessionId, email);
-
-                    User user = userRepo.findByEmail(email);
-                    if (user != null) {
-                        user.setOnline(true);
-                        userRepo.save(user);
-                    }
-
-                    template.convertAndSend("/topic/status", Map.of(
-                            "email", email,
-                            "isOnline", true));
-                }
+            StompHeaderAccessor accessor = StompHeaderAccessor.wrap(event.getMessage());
+            String sessionId = accessor.getSessionId();
+            if (sessionId == null || accessor.getUser() == null) {
+                return;
             }
+
+            String email = accessor.getUser().getName().trim().toLowerCase();
+            sessionUserMap.put(sessionId, email);
+
+            boolean firstSession;
+            synchronized (userSessions) {
+                Set<String> sessions = userSessions.computeIfAbsent(email, key -> ConcurrentHashMap.newKeySet());
+                firstSession = sessions.isEmpty();
+                sessions.add(sessionId);
+            }
+
+            if (!firstSession) {
+                return;
+            }
+
+            User user = userRepo.findByEmail(email);
+            if (user == null) {
+                return;
+            }
+            user.setOnline(true);
+            userRepo.save(user);
+            template.convertAndSend("/topic/status", Map.of("email", email, "isOnline", true));
         }
 
         @EventListener
         public void handleDisconnect(SessionDisconnectEvent event) {
             String sessionId = event.getSessionId();
             String email = sessionUserMap.remove(sessionId);
+            if (email == null) {
+                return;
+            }
 
-            if (email != null) {
-                User user = userRepo.findByEmail(email);
-                if (user != null) {
-                    user.setOnline(false);
-                    user.setLastSeen(LocalDateTime.now());
-                    userRepo.save(user);
-                    template.convertAndSend("/topic/status", Map.of(
-                            "email", email,
-                            "isOnline", false,
-                            "lastSeen", user.getLastSeen().toString()));
+            boolean lastSession;
+            synchronized (userSessions) {
+                Set<String> sessions = userSessions.get(email);
+                if (sessions == null) {
+                    return;
+                }
+                sessions.remove(sessionId);
+                lastSession = sessions.isEmpty();
+                if (lastSession) {
+                    userSessions.remove(email);
                 }
             }
+
+            if (!lastSession) {
+                return;
+            }
+
+            User user = userRepo.findByEmail(email);
+            if (user == null) {
+                return;
+            }
+            user.setOnline(false);
+            user.setLastSeen(LocalDateTime.now());
+            userRepo.save(user);
+
+            Map<String, Object> status = new HashMap<>();
+            status.put("email", email);
+            status.put("isOnline", false);
+            status.put("lastSeen", user.getLastSeen().toString());
+            template.convertAndSend("/topic/status", status);
         }
     }
 }

@@ -1,16 +1,26 @@
 package com.chatapp.controller;
 
-import com.chatapp.entity.Message;
+import com.chatapp.dto.ChatMessageRequest;
+import com.chatapp.dto.FriendEmailRequest;
+import com.chatapp.dto.MessageResponse;
+import com.chatapp.dto.ReadReceiptRequest;
+import com.chatapp.dto.TypingRequest;
+import com.chatapp.exception.ForbiddenException;
 import com.chatapp.service.ChatService;
+import jakarta.validation.Valid;
+import java.security.Principal;
+import java.util.List;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
-import org.springframework.messaging.simp.annotation.SendToUser;
-import org.springframework.web.bind.annotation.*;
-import java.security.Principal;
-import java.util.List;
-import java.util.Map;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class ChatController {
@@ -18,71 +28,47 @@ public class ChatController {
     @Autowired
     private ChatService chatService;
 
-    // ============================================
-    // 1. SENDING MESSAGES (WebSocket)
-    // ============================================
     @MessageMapping("/chat")
-    @SendToUser("/queue/private-chat")
-    public Message sendMessage(@Payload Message chatMessage) {
-        return chatService.processAndSendMessage(chatMessage);
+    public void sendMessage(@Valid @Payload ChatMessageRequest request, Principal principal) {
+        chatService.processAndSendMessage(principalEmail(principal), request);
     }
 
-    // ============================================
-    // 2. READ RECEIPT (WebSocket)
-    // ============================================
     @MessageMapping("/chat.readMessage")
-    public void sendReadReceipt(@Payload Message receipt) {
-        chatService.processReadReceipt(receipt);
+    public void sendReadReceipt(@Valid @Payload ReadReceiptRequest request, Principal principal) {
+        chatService.processReadReceipt(principalEmail(principal), request);
     }
 
-    // ============================================
-    // 3. GET HISTORY (REST API)
-    // ============================================
     @GetMapping("/chatapp/messages/{user1}/{user2}")
-    public List<Message> getChatHistory(@PathVariable String user1, @PathVariable String user2) {
-        return chatService.getChatHistory(user1, user2);
+    public List<MessageResponse> getChatHistory(
+            @PathVariable String user1,
+            @PathVariable String user2,
+            Principal principal) {
+        return chatService.getChatHistory(principalEmail(principal), user1, user2);
     }
 
-    // ============================================
-    // 4. DELETE MESSAGE (REST API)
-    // ============================================
     @DeleteMapping("/chatapp/message/{id}")
-    public ResponseEntity<Void> deleteMessage(@PathVariable Long id) {
-        boolean deleted = chatService.deleteMessage(id);
-        if (deleted) {
-            return ResponseEntity.ok().<Void>build();
-        } else {
-            return ResponseEntity.notFound().build();
-        }
+    public ResponseEntity<Void> deleteMessage(@PathVariable Long id, Principal principal) {
+        boolean deleted = chatService.deleteMessage(principalEmail(principal), id);
+        return deleted ? ResponseEntity.ok().build() : ResponseEntity.notFound().build();
     }
 
-    // ============================================
-    // 5. Typing Indicator (WebSocket)
-    // ============================================
     @MessageMapping("/chat.typing")
-    public void sendTypingStatus(@Payload Map<String, String> typingStatus) {
-        chatService.processTypingStatus(typingStatus);
+    public void sendTypingStatus(@Valid @Payload TypingRequest request, Principal principal) {
+        chatService.processTypingStatus(principalEmail(principal), request);
     }
 
-    // ============================================
-    // 6. CLEAR CHAT (REST API)
-    // ============================================
     @PostMapping("/chatapp/clear-chat")
-    public ResponseEntity<?> clearChat(@RequestBody Map<String, String> request, Principal principal) {
-        String myEmail = principal.getName();
-        String friendEmail = request.get("friend");
-
-        if (friendEmail == null || friendEmail.trim().isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Friend email required"));
-        }
-
-        try {
-            chatService.clearChat(myEmail, friendEmail);
-            return ResponseEntity.ok(Map.of("message", "Chat cleared successfully"));
-        } catch (Exception e) {
-            return ResponseEntity.status(500)
-                    .body(Map.of("message", "Error clearing chat", "error", e.getMessage()));
-        }
+    public ResponseEntity<?> clearChat(
+            @Valid @RequestBody FriendEmailRequest request,
+            Principal principal) {
+        chatService.clearChat(principalEmail(principal), request.getFriend());
+        return ResponseEntity.ok(Map.of("message", "Chat cleared successfully"));
     }
 
+    private String principalEmail(Principal principal) {
+        if (principal == null || principal.getName() == null || principal.getName().isBlank()) {
+            throw new ForbiddenException("Authentication required");
+        }
+        return principal.getName();
+    }
 }

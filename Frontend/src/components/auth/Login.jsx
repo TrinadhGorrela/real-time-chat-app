@@ -43,7 +43,6 @@ const Login = () => {
       login(data);
       navigate("/chat");
     } catch (err) {
-      console.error("Login error:", err);
       setError(err.message || "Login failed. Please try again.");
     } finally {
       setLoading(false);
@@ -74,6 +73,7 @@ const Login = () => {
               type="email"
               className={styles.formControl}
               placeholder="Email Address"
+              aria-label="Email Address"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -88,17 +88,24 @@ const Login = () => {
               type={showPassword ? "text" : "password"}
               className={styles.formControl}
               placeholder="Password"
+              aria-label="Password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
               disabled={loading}
               autoComplete="current-password"
             />
-            <i
-              className={`fa-regular ${showPassword ? "fa-eye-slash" : "fa-eye"} ${styles.togglePassword}`}
+            <button
+              type="button"
+              className={styles.togglePassword}
               onClick={() => setShowPassword(!showPassword)}
-              style={{ cursor: loading ? "not-allowed" : "pointer" }}
-            ></i>
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              disabled={loading}
+            >
+              <i
+                className={`fa-regular ${showPassword ? "fa-eye-slash" : "fa-eye"}`}
+              ></i>
+            </button>
           </div>
 
           {error && (

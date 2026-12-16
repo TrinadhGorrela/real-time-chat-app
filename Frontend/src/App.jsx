@@ -1,7 +1,6 @@
 import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 import { WebSocketProvider } from "./context/WebSocketContext";
-import { ChatProvider } from "./context/ChatContext";
 import LandingPage from "./components/landing/LandingPage";
 import Login from "./components/auth/Login";
 import Register from "./components/auth/Register";
@@ -22,9 +21,7 @@ function App() {
             element={
               <PrivateRoute>
                 <WebSocketProvider>
-                  <ChatProvider>
-                    <ChatApp />
-                  </ChatProvider>
+                  <ChatApp />
                 </WebSocketProvider>
               </PrivateRoute>
             }

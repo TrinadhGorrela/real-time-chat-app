@@ -10,9 +10,10 @@
 .registerBody {
   font-family: "Inter", sans-serif;
   background-color: var(--wa-bg);
-  background-image:
-    linear-gradient(rgba(239, 234, 226, 0.9), rgba(239, 234, 226, 0.9)),
-    url("https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e77d911-60d70fcded21.png");
+  background-image: linear-gradient(
+    rgba(239, 234, 226, 0.9),
+    rgba(239, 234, 226, 0.9)
+  );
   min-height: 100vh;
   display: flex;
   align-items: center;
@@ -86,7 +87,7 @@
   text-align: left;
 }
 
-.inputGroup i {
+.inputGroup > i {
   position: absolute;
   left: 15px;
   top: 50%;
@@ -95,8 +96,14 @@
 }
 
 .togglePassword {
-  left: auto !important;
+  position: absolute;
   right: 15px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 0;
+  background: transparent;
+  color: #8696a0;
+  padding: 0;
   cursor: pointer;
 }
 

@@ -33,15 +33,7 @@ const Register = () => {
     setLoading(true);
     try {
       const fullName = `${firstName.trim()} ${lastName.trim()}`;
-      const newUser = await authService.register(
-        fullName,
-        email.trim(),
-        password,
-      );
-      login({
-        token: null,
-        user: { email: newUser.email, name: newUser.name },
-      });
+      await authService.register(fullName, email.trim(), password);
 
       // Get a real token by logging in
       const loginData = await authService.login(email.trim(), password);
@@ -71,6 +63,7 @@ const Register = () => {
                 type="text"
                 className={styles.formControl}
                 placeholder="First Name"
+                aria-label="First Name"
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
                 required
@@ -82,6 +75,7 @@ const Register = () => {
                 type="text"
                 className={styles.formControl}
                 placeholder="Last Name"
+                aria-label="Last Name"
                 value={lastName}
                 onChange={(e) => setLastName(e.target.value)}
                 required
@@ -95,6 +89,7 @@ const Register = () => {
               type="email"
               className={styles.formControl}
               placeholder="Email Address"
+              aria-label="Email Address"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -107,15 +102,22 @@ const Register = () => {
               type={showPassword ? "text" : "password"}
               className={styles.formControl}
               placeholder="Password"
+              aria-label="Password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
               minLength={6}
             />
-            <i
-              className={`fa-regular ${showPassword ? "fa-eye-slash" : "fa-eye"} ${styles.togglePassword}`}
+            <button
+              type="button"
+              className={styles.togglePassword}
               onClick={() => setShowPassword(!showPassword)}
-            ></i>
+              aria-label={showPassword ? "Hide password" : "Show password"}
+            >
+              <i
+                className={`fa-regular ${showPassword ? "fa-eye-slash" : "fa-eye"}`}
+              ></i>
+            </button>
           </div>
 
           <div className={styles.inputGroup}>
@@ -124,14 +126,21 @@ const Register = () => {
               type={showConfirm ? "text" : "password"}
               className={styles.formControl}
               placeholder="Confirm Password"
+              aria-label="Confirm Password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               required
             />
-            <i
-              className={`fa-regular ${showConfirm ? "fa-eye-slash" : "fa-eye"} ${styles.togglePassword}`}
+            <button
+              type="button"
+              className={styles.togglePassword}
               onClick={() => setShowConfirm(!showConfirm)}
-            ></i>
+              aria-label={showConfirm ? "Hide confirmation" : "Show confirmation"}
+            >
+              <i
+                className={`fa-regular ${showConfirm ? "fa-eye-slash" : "fa-eye"}`}
+              ></i>
+            </button>
           </div>
 
           {error && (

@@ -1,19 +1,27 @@
 package com.chatapp.service;
 
+import com.chatapp.dto.ChatMessageRequest;
+import com.chatapp.dto.MessageResponse;
+import com.chatapp.dto.ReadReceiptRequest;
+import com.chatapp.dto.TypingRequest;
 import com.chatapp.entity.Message;
+import com.chatapp.entity.MessageStatus;
+import com.chatapp.entity.MessageType;
 import com.chatapp.repository.MessageRepository;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ChatService {
+
+    private static final Logger log = LoggerFactory.getLogger(ChatService.class);
 
     @Autowired
     private SimpMessagingTemplate simpMessagingTemplate;
@@ -24,82 +32,116 @@ public class ChatService {
     @Autowired
     private FileService fileService;
 
+    @Autowired
+    private AccessService accessService;
+
     @Transactional
-    public Message processAndSendMessage(Message chatMessage) {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        String senderEmail = auth != null ? auth.getName() : null;
+    public void processAndSendMessage(String caller, ChatMessageRequest request) {
+        String sender = accessService.normalizeEmail(caller);
+        String receiver = accessService.normalizeEmail(request.getReceiver());
+        accessService.requireAcceptedFriendship(sender, receiver);
 
-        if (senderEmail == null) {
-            senderEmail = chatMessage.getSender();
+        String storedFileUrl = fileService.normalizeStoredUrl(request.getFileUrl(), sender);
+        MessageType type = MessageType.TEXT;
+        String filename = "";
+        if (!storedFileUrl.isBlank()) {
+            filename = storedFileUrl.substring(storedFileUrl.lastIndexOf('/') + 1);
+            type = fileService.getMessageType(filename);
         }
 
-        senderEmail = senderEmail.trim().toLowerCase();
-        String receiverEmail = chatMessage.getReceiver().trim().toLowerCase();
+        Message message = new Message();
+        message.setSender(sender);
+        message.setReceiver(receiver);
+        message.setContent(request.getContent() == null ? "" : request.getContent());
+        message.setFileUrl(storedFileUrl);
+        message.setFileName(
+                request.getFileName() == null || request.getFileName().isBlank()
+                        ? filename
+                        : request.getFileName());
+        message.setFileSize(request.getFileSize() == null ? 0L : request.getFileSize());
+        message.setMessageType(type);
+        message.setStatus(MessageStatus.SENT);
+        message.setTimestamp(LocalDateTime.now());
 
-        if (chatMessage.getContent() == null)
-            chatMessage.setContent("");
-        if (chatMessage.getFileUrl() == null)
-            chatMessage.setFileUrl("");
-        if (chatMessage.getFileName() == null)
-            chatMessage.setFileName("");
-
-        chatMessage.setSender(senderEmail);
-        chatMessage.setReceiver(receiverEmail);
-        chatMessage.setStatus("SENT");
-        chatMessage.setTimestamp(LocalDateTime.now());
-
-        Message saved = messageRepository.save(chatMessage);
-        simpMessagingTemplate.convertAndSend("/topic/private/" + saved.getReceiver(), saved);
-        simpMessagingTemplate.convertAndSend("/topic/private/" + saved.getSender(), saved);
-        return saved;
+        Message saved = messageRepository.save(message);
+        simpMessagingTemplate.convertAndSend(
+                "/topic/private/" + saved.getReceiver(), toResponse(saved, saved.getReceiver()));
+        simpMessagingTemplate.convertAndSend(
+                "/topic/private/" + saved.getSender(), toResponse(saved, saved.getSender()));
     }
 
-    public void processReadReceipt(Message receipt) {
-        if (receipt.getReceiver() != null) {
-            String originalSender = receipt.getReceiver();
-            String reader = receipt.getSender();
-            messageRepository.markMessagesAsRead(originalSender, reader);
-            Map<String, Object> readEvent = Map.of(
-                    "type", "READ_RECEIPT",
-                    "reader", reader);
+    public void processReadReceipt(String caller, ReadReceiptRequest request) {
+        String reader = accessService.normalizeEmail(caller);
+        String originalSender = accessService.normalizeEmail(request.getReceiver());
+        accessService.requireAcceptedFriendship(originalSender, reader);
 
-            simpMessagingTemplate.convertAndSend("/topic/private/" + originalSender, readEvent);
-        }
+        messageRepository.markMessagesAsRead(originalSender, reader, MessageStatus.READ);
+        simpMessagingTemplate.convertAndSend(
+                "/topic/private/" + originalSender,
+                Map.of("type", "READ_RECEIPT", "reader", reader));
     }
 
-    public List<Message> getChatHistory(String user1, String user2) {
-        return messageRepository.findConversation(
-                user1.trim().toLowerCase(),
-                user2.trim().toLowerCase());
+    public List<MessageResponse> getChatHistory(String caller, String user1, String user2) {
+        String normalizedCaller = accessService.normalizeEmail(caller);
+        String normalizedUser1 = accessService.normalizeEmail(user1);
+        String normalizedUser2 = accessService.normalizeEmail(user2);
+        accessService.requireParticipant(normalizedCaller, normalizedUser1, normalizedUser2);
+
+        return messageRepository.findConversation(normalizedUser1, normalizedUser2)
+                .stream()
+                .map(message -> toResponse(message, normalizedCaller))
+                .toList();
     }
 
-    public boolean deleteMessage(Long id) {
+    @Transactional
+    public boolean deleteMessage(String caller, Long id) {
+        String normalizedCaller = accessService.normalizeEmail(caller);
         return messageRepository.findById(id).map(message -> {
-            if (message.getFileUrl() != null && !message.getFileUrl().isEmpty()) {
-                String fileUrl = message.getFileUrl();
-                String storedFilename = fileUrl.substring(fileUrl.lastIndexOf("/") + 1);
-                fileService.delete(storedFilename);
+            accessService.requireParticipant(
+                    normalizedCaller, message.getSender(), message.getReceiver());
+            if (message.getFileUrl() != null && !message.getFileUrl().isBlank()) {
+                fileService.deleteByUrl(message.getFileUrl());
             }
-
             messageRepository.delete(message);
             return true;
         }).orElse(false);
     }
 
-    public void processTypingStatus(Map<String, String> typingStatus) {
-        String receiver = typingStatus.get("receiver");
-        String sender = typingStatus.get("sender");
-        String isTyping = typingStatus.get("isTyping");
+    public void processTypingStatus(String caller, TypingRequest request) {
+        String sender = accessService.normalizeEmail(caller);
+        String receiver = accessService.normalizeEmail(request.getReceiver());
+        accessService.requireAcceptedFriendship(sender, receiver);
 
         simpMessagingTemplate.convertAndSend(
-                "/topic/typing/" + receiver.toLowerCase(),
+                "/topic/typing/" + receiver,
                 Map.of(
-                        "sender", sender.toLowerCase(),
-                        "isTyping", "true".equals(isTyping)));
+                        "sender", sender,
+                        "isTyping", "true".equalsIgnoreCase(request.getIsTyping())));
     }
 
-    public void clearChat(String myEmail, String friendEmail) throws Exception {
-        messageRepository.deleteConversation(myEmail, friendEmail);
-        System.out.println("Purged conversation history between: " + myEmail + " and " + friendEmail);
+    @Transactional
+    public void clearChat(String caller, String friendEmail) {
+        String myEmail = accessService.normalizeEmail(caller);
+        String friend = accessService.normalizeEmail(friendEmail);
+        accessService.requireExistingUser(friend);
+        accessService.requireAcceptedFriendship(myEmail, friend);
+
+        messageRepository.deleteConversation(myEmail, friend);
+        log.info("Conversation cleared between {} and {}", myEmail, friend);
+    }
+
+    private MessageResponse toResponse(Message message, String viewerEmail) {
+        return MessageResponse.builder()
+                .id(message.getId())
+                .sender(message.getSender())
+                .receiver(message.getReceiver())
+                .content(message.getContent())
+                .status(message.getStatus() == null ? null : message.getStatus().name())
+                .timestamp(message.getTimestamp())
+                .messageType(message.getMessageType() == null ? null : message.getMessageType().name())
+                .fileUrl(fileService.signUrl(message.getFileUrl(), viewerEmail))
+                .fileName(message.getFileName())
+                .fileSize(message.getFileSize())
+                .build();
     }
 }

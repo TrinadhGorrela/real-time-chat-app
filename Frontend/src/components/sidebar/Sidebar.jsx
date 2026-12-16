@@ -35,8 +35,19 @@ const Sidebar = ({
       }
     };
 
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") {
+        setShowMenu(false);
+        btnRef.current?.focus();
+      }
+    };
+
     document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, [showMenu]);
 
   const filtered = useMemo(() => {
@@ -56,22 +67,25 @@ const Sidebar = ({
     <aside className={styles.sidebar}>
       <div className={styles.sidebarTop}>
         <div className={styles.profileHeader}>
-          <div
+          <button
             ref={btnRef}
+            type="button"
             className={styles.iconButton}
             onClick={() => setShowMenu((prev) => !prev)}
-            title="Menu"
+            aria-label={showMenu ? "Close profile menu" : "Open profile menu"}
+            aria-expanded={showMenu}
+            aria-haspopup="menu"
           >
             <i className="fa-solid fa-bars"></i>
             {pendingCount > 0 && <span className={styles.badgeDot}></span>}
-          </div>
+          </button>
 
           <div className={styles.searchContainer}>
             <SearchBar value={search} onChange={setSearch} />
           </div>
 
           {showMenu && (
-            <div className={styles.profileMenu} ref={menuRef}>
+            <div className={styles.profileMenu} ref={menuRef} role="menu">
               <div className={styles.menuHeader}>
                 <div className={styles.menuSignedIn}>Signed in as</div>
                 <div className={styles.menuUserName}>
@@ -80,7 +94,9 @@ const Sidebar = ({
                 <div className={styles.menuUserEmail}>{user?.email}</div>
               </div>
 
-              <div
+              <button
+                type="button"
+                role="menuitem"
                 className={styles.menuItem}
                 onClick={() => {
                   setShowMenu(false);
@@ -89,9 +105,11 @@ const Sidebar = ({
               >
                 <i className="fa-solid fa-user-plus"></i>
                 <span>Add Friend</span>
-              </div>
+              </button>
 
-              <div
+              <button
+                type="button"
+                role="menuitem"
                 className={styles.menuItem}
                 onClick={() => {
                   setShowMenu(false);
@@ -103,9 +121,11 @@ const Sidebar = ({
                 {pendingCount > 0 && (
                   <span className={styles.badge}>{pendingCount}</span>
                 )}
-              </div>
+              </button>
 
-              <div
+              <button
+                type="button"
+                role="menuitem"
                 className={styles.menuItem}
                 onClick={() => {
                   setShowMenu(false);
@@ -114,9 +134,11 @@ const Sidebar = ({
               >
                 <i className="fa-solid fa-gear"></i>
                 <span>Settings</span>
-              </div>
+              </button>
 
-              <div
+              <button
+                type="button"
+                role="menuitem"
                 className={`${styles.menuItem} ${styles.danger}`}
                 onClick={() => {
                   setShowMenu(false);
@@ -125,7 +147,7 @@ const Sidebar = ({
               >
                 <i className="fa-solid fa-right-from-bracket"></i>
                 <span>Logout</span>
-              </div>
+              </button>
             </div>
           )}
         </div>

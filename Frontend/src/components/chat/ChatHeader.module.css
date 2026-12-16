@@ -5,6 +5,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  position: relative;
+  z-index: 10;
 }
 
 .backBtn {
@@ -84,8 +86,48 @@
 }
 
 .typingIndicator {
-  font-style: italic;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.75rem;
+  font-weight: 500;
   color: #00a884;
+}
+
+.typingDots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-top: 2px;
+}
+
+.typingDot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #00a884;
+  animation: typingBounce 1.2s infinite ease-in-out;
+}
+
+.typingDot:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.typingDot:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes typingBounce {
+  0%,
+  80%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  40% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
 }
 
 .userActions {
@@ -94,58 +136,111 @@
 }
 
 .kebabBtn {
-  background: none;
-  border: none;
-  font-size: 1.2rem;
-  color: #54656f;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #f1f5f9;
+  border: 1px solid transparent;
+  font-size: 1rem;
+  color: #475569;
   cursor: pointer;
-  padding: 5px;
-  transition: color 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
 }
 
 .kebabBtn:hover {
-  color: #111b21;
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.kebabBtn[aria-expanded="true"] {
+  background: rgba(0, 168, 132, 0.12);
+  color: #00a884;
+  border-color: rgba(0, 168, 132, 0.25);
 }
 
 .actionDropdown {
   position: absolute;
   right: 0;
-  top: 30px;
-  background: white;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
-  border-radius: 5px;
+  top: calc(100% + 8px);
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.12), 0 4px 10px -4px rgba(15, 23, 42, 0.06);
+  border-radius: 12px;
+  padding: 6px;
   z-index: 100;
-  min-width: 150px;
+  min-width: 175px;
+  animation: menuFadeIn 0.15s ease-out;
+}
+
+@keyframes menuFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .actionItem {
-  padding: 10px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  padding: 9px 12px;
+  border-radius: 8px;
   cursor: pointer;
-  color: #3b4a54;
+  color: #334155;
   display: flex;
-  gap: 8px;
+  gap: 10px;
   align-items: center;
-  transition: background 0.2s;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.actionItem i {
+  width: 14px;
+  text-align: center;
+  font-size: 0.85rem;
+  color: #64748b;
 }
 
 .actionItem:hover {
-  background: #f0f2f5;
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.menuDivider {
+  height: 1px;
+  background: #f1f5f9;
+  margin: 4px 6px;
 }
 
 .actionItem.delete {
-  color: #54656f;
+  color: #dc2626;
+}
+
+.actionItem.delete i {
+  color: #ef4444;
 }
 
 .actionItem.delete:hover {
-  background: #f0f2f5;
+  background: #fef2f2;
+  color: #b91c1c;
 }
 
 .actionItem.clear {
-  color: #54656f;
+  color: #334155;
 }
 
 .actionItem.clear:hover {
-  background: #f0f2f5;
+  background: #f1f5f9;
 }
 
 

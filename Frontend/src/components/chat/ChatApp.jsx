@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { useWebSocket } from "../../context/WebSocketContext";
 import Sidebar from "../sidebar/Sidebar";
@@ -10,11 +10,12 @@ import LogoutModal from "../modals/LogoutModal";
 import { useNavigate } from "react-router-dom";
 import Toast from "../common/Toast";
 import friendService from "../../services/friendService";
+import { getErrorMessage } from "../../utils/errorMessage";
 import styles from "./ChatApp.module.css";
 
 const ChatApp = () => {
   const { user, logout } = useAuth();
-  const { connected, subscribe } = useWebSocket();
+  const { connected, subscribe, error: connectionError } = useWebSocket();
   const navigate = useNavigate();
 
   const [contacts, setContacts] = useState([]);
@@ -36,6 +37,55 @@ const ChatApp = () => {
   });
   const [isResizing, setIsResizing] = useState(false);
   const dragStartRef = useRef({ width: 0, clientX: 0 });
+  const toastTimerRef = useRef(null);
+  const activeContactRef = useRef(activeContact);
+
+  const showToast = useCallback((message) => {
+    setToast({ show: true, message });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(
+      () => setToast({ show: false, message: "" }),
+      3000,
+    );
+  }, []);
+
+  const loadContacts = useCallback(() => {
+    setIsLoading(true);
+    return friendService
+      .getContacts()
+      .then((data) => {
+        setContacts(data);
+        const counts = {};
+        data.forEach((c) => {
+          if (c.unreadCount > 0) {
+            counts[c.email.toLowerCase()] = c.unreadCount;
+          }
+        });
+        setUnreadCounts((prev) => ({ ...prev, ...counts }));
+      })
+      .catch((error) => {
+        showToast(getErrorMessage(error, "Failed to load contacts"));
+      })
+      .finally(() => {
+        setIsLoading(false);
+      });
+  }, [showToast]);
+
+  const updateRequestBadge = useCallback(() => {
+    return friendService
+      .getPendingRequests()
+      .then((r) => {
+        setPendingCount(r.length);
+        setRequests(r);
+      })
+      .catch((error) => {
+        showToast(getErrorMessage(error, "Failed to load friend requests"));
+      });
+  }, [showToast]);
+
+  useEffect(() => () => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+  }, []);
 
   useEffect(() => {
     if (!isResizing) return;
@@ -65,43 +115,6 @@ const ChatApp = () => {
     localStorage.setItem("sidebarWidth", sidebarWidth);
   }, [sidebarWidth]);
 
-  const activeContactRef = useRef(activeContact);
-
-  function showToast(message) {
-    setToast({ show: true, message });
-    setTimeout(() => setToast({ show: false, message: "" }), 3000);
-  }
-
-  function loadContacts() {
-    setIsLoading(true);
-    return friendService
-      .getContacts()
-      .then((data) => {
-        setContacts(data);
-        const counts = {};
-        data.forEach((c) => {
-          if (c.unreadCount > 0) {
-            counts[c.email.toLowerCase()] = c.unreadCount;
-          }
-        });
-        setUnreadCounts((prev) => ({ ...prev, ...counts }));
-      })
-      .catch(console.error)
-      .finally(() => {
-        setIsLoading(false);
-      });
-  }
-
-  function updateRequestBadge() {
-    return friendService
-      .getPendingRequests()
-      .then((r) => {
-        setPendingCount(r.length);
-        setRequests(r);
-      })
-      .catch(() => {});
-  }
-
   useEffect(() => {
     activeContactRef.current = activeContact;
   }, [activeContact]);
@@ -109,7 +122,11 @@ const ChatApp = () => {
   useEffect(() => {
     loadContacts();
     updateRequestBadge();
-  }, []);
+  }, [loadContacts, updateRequestBadge]);
+
+  useEffect(() => {
+    if (connectionError) showToast(connectionError);
+  }, [connectionError, showToast]);
 
   useEffect(() => {
     if (!connected || !user) return;
@@ -117,14 +134,14 @@ const ChatApp = () => {
     const sub = subscribe(
       `/topic/private/${user.email.toLowerCase()}`,
       (frame) => {
-        const msg = JSON.parse(frame.body);
+        let msg;
+        try {
+          msg = JSON.parse(frame.body);
+        } catch {
+          return;
+        }
 
         if (msg.type === "READ_RECEIPT") {
-          const reader = msg.reader?.toLowerCase();
-
-          if (activeContactRef.current?.email?.toLowerCase() === reader) {
-            window.dispatchEvent(new Event("messages-read"));
-          }
           return;
         }
 
@@ -159,7 +176,12 @@ const ChatApp = () => {
     );
 
     const statusSub = subscribe("/topic/status", (frame) => {
-      const s = JSON.parse(frame.body);
+      let s;
+      try {
+        s = JSON.parse(frame.body);
+      } catch {
+        return;
+      }
       setContacts((prevContacts) =>
         prevContacts.map((contact) =>
           contact.email.toLowerCase() === s.email?.toLowerCase()
@@ -173,7 +195,7 @@ const ChatApp = () => {
       sub?.unsubscribe();
       statusSub?.unsubscribe();
     };
-  }, [connected, user?.email]);
+  }, [connected, showToast, subscribe, user]);
 
   const handleSelectContact = (contact) => {
     setActiveContact(contact);
@@ -199,8 +221,7 @@ const ChatApp = () => {
       loadContacts();
       showToast("Contact deleted successfully");
     } catch (error) {
-      console.error("Failed to delete contact:", error);
-      showToast("Failed to delete contact");
+      showToast(getErrorMessage(error, "Failed to delete contact"));
     }
   };
 
@@ -249,6 +270,7 @@ const ChatApp = () => {
       >
         <ChatArea
           activeContact={activeContact}
+          onError={showToast}
           onDeleteFriend={handleDeleteFriend}
           onBack={handleBackToSidebar}
           onMessageSent={(contactEmail, timestamp) => {
@@ -269,6 +291,7 @@ const ChatApp = () => {
           onSuccess={() => {
             showToast("Friend request sent!");
           }}
+          onError={showToast}
         />
       )}
 
@@ -276,6 +299,7 @@ const ChatApp = () => {
         <RequestsModal
           requests={requests}
           onClose={() => setShowRequestsModal(false)}
+          onError={showToast}
           onAccept={() => {
             loadContacts();
             updateRequestBadge();

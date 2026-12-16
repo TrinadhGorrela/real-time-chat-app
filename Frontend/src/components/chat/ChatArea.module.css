@@ -11,6 +11,7 @@
   flex: 1;
   padding: 20px 30px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -20,7 +21,7 @@
   width: 6px;
 }
 .messages::-webkit-scrollbar-track {
-  background: #f0f2f5;
+  background: transparent;
 }
 .messages::-webkit-scrollbar-thumb {
   background: #cdd1d4;

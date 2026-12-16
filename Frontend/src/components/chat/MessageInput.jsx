@@ -5,39 +5,38 @@ import styles from "./Messageinput.module.css";
 import ConfirmModal from "../modals/ConfirmModal";
 import CustomAudioPlayer from "./CustomAudioPlayer";
 
-const MessageInput = ({ onSendMessage, onTyping }) => {
+const MessageInput = ({ onSendMessage, onTyping, onError }) => {
   const [text, setText] = useState("");
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef(null);
   const [selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
+  const previewUrlRef = useRef(null);
   const [caption, setCaption] = useState("");
   const [errorMessage, setErrorMessage] = useState(null);
   const MAX_SIZE = 70 * 1024 * 1024;
 
-  useEffect(() => {
-    if (!selectedFile) {
-      setPreviewUrl(null);
-      return;
+  useEffect(() => () => {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
     }
+  }, []);
 
-    if (
-      selectedFile.type.startsWith("image/") ||
-      selectedFile.type.startsWith("video/") ||
-      selectedFile.type.startsWith("audio/")
-    ) {
-      const url = URL.createObjectURL(selectedFile);
-      setPreviewUrl(url);
-      return () => URL.revokeObjectURL(url);
-    } else {
-      setPreviewUrl(null);
+  const clearPreviewUrl = () => {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
     }
-  }, [selectedFile]);
+    setPreviewUrl(null);
+  };
 
   const handleSend = () => {
     if (text.trim() && !uploading) {
-      onSendMessage(text.trim());
-      setText("");
+      const sent = onSendMessage(text.trim());
+      if (sent !== false) {
+        setText("");
+      }
     }
   };
 
@@ -65,7 +64,18 @@ const MessageInput = ({ onSendMessage, onTyping }) => {
       return;
     }
 
+    clearPreviewUrl();
     setSelectedFile(file);
+
+    if (
+      file.type.startsWith("image/") ||
+      file.type.startsWith("video/") ||
+      file.type.startsWith("audio/")
+    ) {
+      const url = URL.createObjectURL(file);
+      previewUrlRef.current = url;
+      setPreviewUrl(url);
+    }
 
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
@@ -104,7 +114,6 @@ const MessageInput = ({ onSendMessage, onTyping }) => {
 
       cancelPreview();
     } catch (err) {
-      console.error("File upload failed:", err);
       let msg = "Upload failed: ";
       if (err.code === "ECONNABORTED") {
         msg += "Request timed out. Check your internet connection.";
@@ -114,14 +123,15 @@ const MessageInput = ({ onSendMessage, onTyping }) => {
         msg += err.response?.data?.message || err.message || "Unknown error.";
       }
       setErrorMessage(msg);
+      onError?.(msg);
     } finally {
       setUploading(false);
     }
   };
 
   const cancelPreview = () => {
+    clearPreviewUrl();
     setSelectedFile(null);
-    setPreviewUrl(null);
     setCaption("");
     setUploading(false);
   };
@@ -131,7 +141,12 @@ const MessageInput = ({ onSendMessage, onTyping }) => {
       {selectedFile && (
         <div className={styles.previewOverlay}>
           <div className={styles.previewHeader}>
-            <button className={styles.closePreviewBtn} onClick={cancelPreview}>
+            <button
+              type="button"
+              className={styles.closePreviewBtn}
+              onClick={cancelPreview}
+              aria-label="Cancel upload preview"
+            >
               <i className="fa-solid fa-xmark"></i>
             </button>
             <span>{selectedFile.name}</span>
@@ -192,8 +207,10 @@ const MessageInput = ({ onSendMessage, onTyping }) => {
               }}
             />
             <button
+              type="button"
               className={styles.confirmSendBtn}
               onClick={handleConfirmUpload}
+              aria-label="Send file"
               disabled={uploading}
             >
               {uploading ? (
@@ -216,8 +233,10 @@ const MessageInput = ({ onSendMessage, onTyping }) => {
         />
 
         <button
+          type="button"
           className={styles.plusBtn}
           onClick={() => fileInputRef.current?.click()}
+          aria-label="Attach file"
           title="Attach file"
           disabled={uploading}
         >
@@ -235,8 +254,10 @@ const MessageInput = ({ onSendMessage, onTyping }) => {
         />
 
         <button
+          type="button"
           className={styles.sendBtn}
           onClick={handleSend}
+          aria-label="Send message"
           disabled={!text.trim() || uploading}
         >
           <i className="fa-solid fa-paper-plane"></i>

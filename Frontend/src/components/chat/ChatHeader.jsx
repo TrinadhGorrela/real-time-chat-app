@@ -12,6 +12,7 @@ const ChatHeader = ({
 }) => {
   const [showMenu, setShowMenu] = useState(false);
   const menuRef = useRef(null);
+  const kebabBtnRef = useRef(null);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -20,11 +21,20 @@ const ChatHeader = ({
       }
     };
 
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setShowMenu(false);
+        kebabBtnRef.current?.focus();
+      }
+    };
+
     if (showMenu) {
       document.addEventListener("mousedown", handleClickOutside);
+      document.addEventListener("keydown", handleKeyDown);
     }
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
     };
   }, [showMenu]);
 
@@ -47,7 +57,12 @@ const ChatHeader = ({
     <div className={styles.chatHeader}>
       <div className={styles.userInfo}>
         {onBack && (
-          <button className={styles.backBtn} onClick={onBack}>
+          <button
+            type="button"
+            className={styles.backBtn}
+            onClick={onBack}
+            aria-label="Back to contacts"
+          >
             <i className="fa-solid fa-arrow-left"></i>
           </button>
         )}
@@ -61,7 +76,14 @@ const ChatHeader = ({
 
           <div className={styles.statusContainer}>
             {typing ? (
-              <div className={styles.typingIndicator}>Typing...</div>
+              <div className={styles.typingIndicator} aria-live="polite">
+                <span>typing</span>
+                <span className={styles.typingDots} aria-hidden="true">
+                  <span className={styles.typingDot}></span>
+                  <span className={styles.typingDot}></span>
+                  <span className={styles.typingDot}></span>
+                </span>
+              </div>
             ) : (
               <div className={styles.userStatus}>
                 <span
@@ -84,25 +106,38 @@ const ChatHeader = ({
       </div>
 
       <div className={styles.userActions} ref={menuRef}>
-        <button className={styles.kebabBtn} onClick={toggleMenu}>
+        <button
+          ref={kebabBtnRef}
+          type="button"
+          className={styles.kebabBtn}
+          onClick={toggleMenu}
+          aria-label={showMenu ? "Close chat menu" : "Open chat menu"}
+          aria-expanded={showMenu}
+          aria-haspopup="menu"
+        >
           <i className="fa-solid fa-ellipsis-vertical"></i>
         </button>
         {showMenu && (
-          <div className={styles.actionDropdown}>
-            <div
-              className={`${styles.actionItem} ${styles.delete}`}
-              onClick={handleDelete}
-            >
-              <i className="fa-solid fa-trash" style={{ color: "#8696a0" }}></i>{" "}
-              Delete Friend
-            </div>
-            <div
+          <div className={styles.actionDropdown} role="menu">
+            <button
+              type="button"
+              role="menuitem"
               className={`${styles.actionItem} ${styles.clear}`}
               onClick={handleClearChat}
             >
-              <i className="fa-solid fa-broom" style={{ color: "#8696a0" }}></i>{" "}
-              Clear Chat
-            </div>
+              <i className="fa-solid fa-broom"></i>
+              <span>Clear Chat</span>
+            </button>
+            <div className={styles.menuDivider} role="separator" />
+            <button
+              type="button"
+              role="menuitem"
+              className={`${styles.actionItem} ${styles.delete}`}
+              onClick={handleDelete}
+            >
+              <i className="fa-solid fa-trash"></i>
+              <span>Delete Friend</span>
+            </button>
           </div>
         )}
       </div>

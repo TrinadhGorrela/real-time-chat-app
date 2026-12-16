@@ -1,23 +1,26 @@
-import { createContext, useState, useContext, useEffect } from "react";
+import { createContext, useState, useContext } from "react";
 
 const AuthContext = createContext(null);
 
+const readStoredAuth = () => {
+  const storedToken = localStorage.getItem("token");
+  const storedEmail = localStorage.getItem("email");
+  const storedUsername = localStorage.getItem("username");
+
+  if (storedToken && storedEmail && storedUsername) {
+    return {
+      token: storedToken,
+      user: { email: storedEmail, name: storedUsername },
+    };
+  }
+  return { token: null, user: null };
+};
+
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(null);
-  const [token, setToken] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const storedToken = localStorage.getItem("token");
-    const storedEmail = localStorage.getItem("email");
-    const storedUsername = localStorage.getItem("username");
-
-    if (storedToken && storedEmail && storedUsername) {
-      setToken(storedToken);
-      setUser({ email: storedEmail, name: storedUsername });
-    }
-    setLoading(false);
-  }, []);
+  const initialAuth = useState(readStoredAuth)[0];
+  const [user, setUser] = useState(initialAuth.user);
+  const [token, setToken] = useState(initialAuth.token);
+  const loading = false;
 
   const login = (userData) => {
     setToken(userData.token);

@@ -1,8 +1,12 @@
 package com.chatapp.config;
 
+import com.chatapp.security.JwtAuthFilter;
+import java.util.Arrays;
+import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -15,14 +19,12 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
-import com.chatapp.security.JwtAuthFilter;
-import java.util.Arrays;
 
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
 
-    @Value("${cors.allowed-origins:http://localhost:3000,http://localhost:8081,https://localhost:3000,https://localhost:8081,http://localhost:5173,https://localhost:5173,https://real-time-chat-app-eta-roan.vercel.app}")
+    @Value("${cors.allowed-origins}")
     private String[] allowedOrigins;
 
     @Bean
@@ -31,36 +33,14 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .csrf(csrf -> csrf.disable())
                 .authorizeHttpRequests(auth -> auth
-                        // Public HTML pages
-                        .requestMatchers("/", "/index.html", "/login.html", "/register.html", "/chat.html")
-                        .permitAll()
-
-                        // Static resources
+                        .requestMatchers("/", "/index.html", "/error", "/actuator/health").permitAll()
                         .requestMatchers("/css/**", "/js/**", "/image/**", "/audio/**").permitAll()
-
-                        // API endpoints
                         .requestMatchers("/chatapp/adduser", "/chatapp/validateuser").permitAll()
-
-                        // WebSocket
                         .requestMatchers("/ws/**").permitAll()
-                        .requestMatchers("/app/**").permitAll()
-
-                        // File serving
-                        .requestMatchers("/files/**").permitAll()
-
-                        // Protected endpoints
-                        .requestMatchers("/chatapp/status/**").authenticated()
-                        .requestMatchers("/chatapp/mycontacts").authenticated()
-                        .requestMatchers("/chatapp/request").authenticated()
-                        .requestMatchers("/chatapp/requests").authenticated()
-                        .requestMatchers("/chatapp/accept").authenticated()
-                        .requestMatchers("/chatapp/decline").authenticated()
-                        .requestMatchers("/chatapp/delete-contact").authenticated()
-                        .requestMatchers("/chatapp/messages/**").authenticated()
-                        .requestMatchers("/chatapp/message/**").authenticated()
-
+                        .requestMatchers(HttpMethod.GET, "/files/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/files/upload").authenticated()
                         .anyRequest().authenticated())
-                .sessionManagement(sess -> sess.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .addFilterBefore(authFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
     }
@@ -68,10 +48,9 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-
-        configuration.setAllowedOriginPatterns(Arrays.asList(allowedOrigins));
+        configuration.setAllowedOrigins(Arrays.asList(allowedOrigins));
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(Arrays.asList("*"));
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Request-Id"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
 

@@ -1,216 +1,285 @@
 package com.chatapp.service;
 
-import com.chatapp.entity.User;
+import com.chatapp.dto.ContactRequestResponse;
+import com.chatapp.dto.LoginRequest;
+import com.chatapp.dto.RegisterRequest;
+import com.chatapp.dto.UserResponse;
 import com.chatapp.entity.Contact;
+import com.chatapp.entity.ContactStatus;
 import com.chatapp.entity.Message;
-import com.chatapp.repository.UserRepository;
+import com.chatapp.entity.MessageStatus;
+import com.chatapp.entity.User;
 import com.chatapp.repository.ContactRepository;
 import com.chatapp.repository.MessageRepository;
+import com.chatapp.repository.UserRepository;
 import com.chatapp.security.JwtUtil;
-import org.springframework.beans.factory.annotation.Autowired;
+import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import java.util.*;
-import java.util.stream.Collectors;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class UserService {
 
-    @Autowired
-    private UserRepository userRepository;
+    private static final Logger log = LoggerFactory.getLogger(UserService.class);
 
-    @Autowired
-    private ContactRepository contactRepository;
+    private final UserRepository userRepository;
+    private final ContactRepository contactRepository;
+    private final MessageRepository messageRepository;
+    private final JwtUtil jwtUtil;
+    private final PasswordEncoder passwordEncoder;
+    private final AuthenticationManager authenticationManager;
+    private final AccessService accessService;
 
-    @Autowired
-    private MessageRepository messageRepository;
-
-    @Autowired
-    private JwtUtil jwtUtil;
-
-    @Autowired
-    private PasswordEncoder passwordEncoder;
-
-    @Autowired
-    private AuthenticationManager authenticationManager;
-
-    public User registerUser(User user) {
-        if (userRepository.findByEmail(user.getEmail()) != null) {
-            throw new UserAlreadyExistsException("Email already exists");
-        }
-        user.setPassword(passwordEncoder.encode(user.getPassword()));
-        return userRepository.save(user);
+    public UserService(
+            UserRepository userRepository,
+            ContactRepository contactRepository,
+            MessageRepository messageRepository,
+            JwtUtil jwtUtil,
+            PasswordEncoder passwordEncoder,
+            AuthenticationManager authenticationManager,
+            AccessService accessService) {
+        this.userRepository = userRepository;
+        this.contactRepository = contactRepository;
+        this.messageRepository = messageRepository;
+        this.jwtUtil = jwtUtil;
+        this.passwordEncoder = passwordEncoder;
+        this.authenticationManager = authenticationManager;
+        this.accessService = accessService;
     }
 
-    public Map<String, Object> authenticateUser(User user) throws Exception {
+    public UserResponse registerUser(RegisterRequest request) {
+        String email = accessService.normalizeEmail(request.getEmail());
+        if (userRepository.findByEmail(email) != null) {
+            throw new UserAlreadyExistsException("Email already exists");
+        }
+
+        User user = new User();
+        user.setName(request.getName().trim());
+        user.setEmail(email);
+        user.setPassword(passwordEncoder.encode(request.getPassword()));
+        return toResponse(userRepository.save(user));
+    }
+
+    public Map<String, Object> authenticateUser(LoginRequest request) throws Exception {
+        String email = accessService.normalizeEmail(request.getEmail());
         authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(user.getEmail(), user.getPassword()));
+                new UsernamePasswordAuthenticationToken(email, request.getPassword()));
 
-        String token = jwtUtil.generateToken(user.getEmail());
-        User dbUser = userRepository.findByEmail(user.getEmail());
-
+        String token = jwtUtil.generateToken(email);
+        User dbUser = userRepository.findByEmail(email);
         Map<String, Object> response = new HashMap<>();
         response.put("token", token);
-        response.put("user", Map.of(
-                "email", dbUser.getEmail(),
-                "name", dbUser.getName()));
-
+        response.put("user", Map.of("email", dbUser.getEmail(), "name", dbUser.getName()));
         return response;
     }
 
-    public void sendFriendRequest(String myEmail, String targetEmail) {
-        if (myEmail.equalsIgnoreCase(targetEmail)) {
+    @Transactional
+    public void sendFriendRequest(String callerEmail, String targetEmail) {
+        String myEmail = accessService.normalizeEmail(callerEmail);
+        String target = accessService.normalizeEmail(targetEmail);
+        if (myEmail.equals(target)) {
             throw new InvalidOperationException("You cannot add yourself");
         }
 
-        User targetUser = userRepository.findByEmail(targetEmail);
-        if (targetUser == null) {
-            throw new UserNotFoundException("User not found");
-        }
-
-        List<Contact> existing1 = contactRepository.findByUserEmailAndFriendEmail(targetEmail, myEmail);
-        List<Contact> existing2 = contactRepository.findByUserEmailAndFriendEmail(myEmail, targetEmail);
-
-        if (!existing1.isEmpty() || !existing2.isEmpty()) {
+        accessService.requireExistingUser(target);
+        boolean exists = contactRepository.existsByUserEmailAndFriendEmailAndStatus(
+                myEmail, target, ContactStatus.PENDING)
+                || contactRepository.existsByUserEmailAndFriendEmailAndStatus(
+                target, myEmail, ContactStatus.PENDING)
+                || contactRepository.existsByUserEmailAndFriendEmailAndStatus(
+                myEmail, target, ContactStatus.ACCEPTED)
+                || contactRepository.existsByUserEmailAndFriendEmailAndStatus(
+                target, myEmail, ContactStatus.ACCEPTED);
+        if (exists) {
             throw new InvalidOperationException("Request already pending or you are already friends");
         }
 
         Contact pending = new Contact();
-        pending.setUserEmail(targetEmail);
+        pending.setUserEmail(target);
         pending.setFriendEmail(myEmail);
-        pending.setStatus("PENDING");
+        pending.setStatus(ContactStatus.PENDING);
         contactRepository.save(pending);
     }
 
-    public List<Contact> getPendingRequests(String email) {
-        return contactRepository.findByUserEmailAndStatus(email, "PENDING");
+    public List<ContactRequestResponse> getPendingRequests(String email) {
+        String normalized = accessService.normalizeEmail(email);
+        return contactRepository.findByUserEmailAndStatus(normalized, ContactStatus.PENDING)
+                .stream()
+                .map(contact -> new ContactRequestResponse(
+                        contact.getId(),
+                        contact.getFriendEmail(),
+                        contact.getStatus().name()))
+                .toList();
     }
 
-    public boolean acceptRequest(String myEmail, Long requestId) {
-        Contact f = contactRepository.findById(requestId).orElse(null);
-
-        if (f != null && f.getUserEmail().equalsIgnoreCase(myEmail)) {
-            f.setStatus("ACCEPTED");
-            contactRepository.save(f);
-
-            Contact reverse = new Contact();
-            reverse.setUserEmail(f.getFriendEmail());
-            reverse.setFriendEmail(myEmail);
-            reverse.setStatus("ACCEPTED");
-            contactRepository.save(reverse);
-
-            return true;
+    @Transactional
+    public boolean acceptRequest(String callerEmail, Long requestId) {
+        String myEmail = accessService.normalizeEmail(callerEmail);
+        Contact request = contactRepository.findById(requestId).orElse(null);
+        if (request == null
+                || request.getStatus() != ContactStatus.PENDING
+                || !accessService.normalizeEmail(request.getUserEmail()).equals(myEmail)) {
+            return false;
         }
-        return false;
+
+        request.setStatus(ContactStatus.ACCEPTED);
+        contactRepository.save(request);
+
+        String friendEmail = accessService.normalizeEmail(request.getFriendEmail());
+        if (!contactRepository.existsByUserEmailAndFriendEmailAndStatus(
+                friendEmail, myEmail, ContactStatus.ACCEPTED)) {
+            Contact reverse = new Contact();
+            reverse.setUserEmail(friendEmail);
+            reverse.setFriendEmail(myEmail);
+            reverse.setStatus(ContactStatus.ACCEPTED);
+            contactRepository.save(reverse);
+        }
+        return true;
     }
 
-    public List<User> getContacts(String myEmail) {
-        List<Contact> contacts = contactRepository.findByUserEmailAndStatus(myEmail, "ACCEPTED");
-
+    public List<UserResponse> getContacts(String callerEmail) {
+        String myEmail = accessService.normalizeEmail(callerEmail);
+        List<Contact> contacts = contactRepository.findByUserEmailAndStatus(myEmail, ContactStatus.ACCEPTED);
         List<String> friendEmails = contacts.stream()
                 .map(Contact::getFriendEmail)
+                .map(email -> email.trim().toLowerCase())
                 .collect(Collectors.toList());
-
         if (friendEmails.isEmpty()) {
-            return Collections.emptyList();
+            return List.of();
         }
 
-        List<User> friends = userRepository.findByEmailIn(friendEmails);
+        Map<String, LocalDateTime> lastMessages = new HashMap<>();
+        for (Message message : messageRepository.findLatestConversations(myEmail)) {
+            String other = myEmail.equals(message.getSender()) ? message.getReceiver() : message.getSender();
+            lastMessages.putIfAbsent(other, message.getTimestamp());
+        }
 
-        friends.forEach(friend -> {
-            Message lastMsg = messageRepository.findLatestMessage(myEmail, friend.getEmail()).orElse(null);
-            if (lastMsg != null) {
-                friend.setLastMessageTime(lastMsg.getTimestamp());
-            }
-            long unread = messageRepository.countUnreadMessages(friend.getEmail(), myEmail);
-            friend.setUnreadCount((int) unread);
-        });
+        Map<String, Integer> unreadCounts = new HashMap<>();
+        for (Object[] row : messageRepository.countUnreadBySender(myEmail, MessageStatus.READ)) {
+            unreadCounts.put((String) row[0], ((Number) row[1]).intValue());
+        }
 
-        return friends;
+        return userRepository.findByEmailIn(friendEmails).stream()
+                .map(user -> {
+                    UserResponse response = toResponse(user);
+                    response.setLastMessageTime(lastMessages.get(user.getEmail()));
+                    response.setUnreadCount(unreadCounts.getOrDefault(user.getEmail(), 0));
+                    return response;
+                })
+                .toList();
     }
 
-    public void deleteContact(String myEmail, String friendEmail) {
-        List<Contact> f1 = contactRepository.findByUserEmailAndFriendEmail(myEmail, friendEmail);
-        List<Contact> f2 = contactRepository.findByUserEmailAndFriendEmail(friendEmail, myEmail);
+    @Transactional
+    public void deleteContact(String callerEmail, String friendEmail) {
+        String myEmail = accessService.normalizeEmail(callerEmail);
+        String friend = accessService.normalizeEmail(friendEmail);
 
-        if (!f1.isEmpty()) {
-            contactRepository.deleteAll(f1);
-            System.out.println("Deleted: " + myEmail + " -> " + friendEmail);
+        List<Contact> forward = contactRepository.findByUserEmailAndFriendEmail(myEmail, friend);
+        List<Contact> reverse = contactRepository.findByUserEmailAndFriendEmail(friend, myEmail);
+        if (!forward.isEmpty()) {
+            contactRepository.deleteAll(forward);
         }
-        if (!f2.isEmpty()) {
-            contactRepository.deleteAll(f2);
-            System.out.println("Deleted: " + friendEmail + " -> " + myEmail);
+        if (!reverse.isEmpty()) {
+            contactRepository.deleteAll(reverse);
         }
+        log.info("Contact removed between {} and {}", myEmail, friend);
     }
 
-    public boolean declineRequest(String myEmail, Long requestId) {
-        Contact f = contactRepository.findById(requestId).orElse(null);
-
-        if (f != null && f.getUserEmail().equalsIgnoreCase(myEmail)) {
-            contactRepository.delete(f);
-            return true;
+    @Transactional
+    public boolean declineRequest(String callerEmail, Long requestId) {
+        String myEmail = accessService.normalizeEmail(callerEmail);
+        Contact request = contactRepository.findById(requestId).orElse(null);
+        if (request == null
+                || request.getStatus() != ContactStatus.PENDING
+                || !accessService.normalizeEmail(request.getUserEmail()).equals(myEmail)) {
+            return false;
         }
-
-        return false;
+        contactRepository.delete(request);
+        return true;
     }
 
-    public Map<String, Object> checkStatus(String email) {
-        User user = userRepository.findByEmail(email);
-        if (user != null) {
-            Map<String, Object> response = new HashMap<>();
-            response.put("email", user.getEmail());
-            response.put("isOnline", user.isOnline());
-            response.put("lastSeen", user.getLastSeen() != null ? user.getLastSeen().toString() : null);
-            return response;
+    public Map<String, Object> checkStatus(String callerEmail, String email) {
+        String normalized = accessService.normalizeEmail(email);
+        accessService.requireAcceptedFriendship(callerEmail, normalized);
+        User user = userRepository.findByEmail(normalized);
+        if (user == null) {
+            return null;
         }
-        return null;
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("email", user.getEmail());
+        response.put("isOnline", user.isOnline());
+        response.put("lastSeen", user.getLastSeen() != null ? user.getLastSeen().toString() : null);
+        return response;
     }
 
-    public void updatePassword(String myEmail, String currentPassword, String newPassword) {
+    public void updatePassword(String callerEmail, String currentPassword, String newPassword) {
+        String myEmail = accessService.normalizeEmail(callerEmail);
         User user = userRepository.findByEmail(myEmail);
         if (user == null) {
             throw new UserNotFoundException("User not found");
         }
-
         if (!passwordEncoder.matches(currentPassword, user.getPassword())) {
             throw new UnauthorizedException("Incorrect current password");
         }
-
         user.setPassword(passwordEncoder.encode(newPassword));
         userRepository.save(user);
     }
 
-    public User updateName(String myEmail, String newName) {
+    public UserResponse updateName(String callerEmail, String newName) {
+        String myEmail = accessService.normalizeEmail(callerEmail);
         User user = userRepository.findByEmail(myEmail);
         if (user == null) {
             throw new UserNotFoundException("User not found");
         }
-
         user.setName(newName.trim());
-        return userRepository.save(user);
+        return toResponse(userRepository.save(user));
+    }
+
+    private UserResponse toResponse(User user) {
+        return UserResponse.builder()
+                .id(user.getId())
+                .name(user.getName())
+                .email(user.getEmail())
+                .isOnline(user.isOnline())
+                .lastSeen(user.getLastSeen())
+                .lastMessageTime(user.getLastMessageTime())
+                .unreadCount(user.getUnreadCount())
+                .build();
     }
 
     public static class UserAlreadyExistsException extends RuntimeException {
+
         public UserAlreadyExistsException(String message) {
             super(message);
         }
     }
 
     public static class UserNotFoundException extends RuntimeException {
+
         public UserNotFoundException(String message) {
             super(message);
         }
     }
 
     public static class InvalidOperationException extends RuntimeException {
+
         public InvalidOperationException(String message) {
             super(message);
         }
     }
 
     public static class UnauthorizedException extends RuntimeException {
+
         public UnauthorizedException(String message) {
             super(message);
         }
