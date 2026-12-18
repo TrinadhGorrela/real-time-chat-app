@@ -1,7 +1,7 @@
 package com.chatapp.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -20,7 +20,7 @@ public class UserResponse {
     @JsonProperty("isOnline")
     private boolean isOnline;
 
-    private LocalDateTime lastSeen;
-    private LocalDateTime lastMessageTime;
+    private OffsetDateTime lastSeen;
+    private OffsetDateTime lastMessageTime;
     private int unreadCount;
 }

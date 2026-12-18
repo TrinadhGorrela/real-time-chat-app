@@ -4,6 +4,7 @@ import com.chatapp.entity.User;
 import com.chatapp.repository.UserRepository;
 import com.chatapp.security.JwtChannelInterceptor;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -130,13 +131,14 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 return;
             }
             user.setOnline(false);
-            user.setLastSeen(LocalDateTime.now());
+            LocalDateTime lastSeenUtc = LocalDateTime.now(ZoneOffset.UTC);
+            user.setLastSeen(lastSeenUtc);
             userRepo.save(user);
 
             Map<String, Object> status = new HashMap<>();
             status.put("email", email);
             status.put("isOnline", false);
-            status.put("lastSeen", user.getLastSeen().toString());
+            status.put("lastSeen", lastSeenUtc.atOffset(ZoneOffset.UTC).toString());
             template.convertAndSend("/topic/status", status);
         }
     }

@@ -35,5 +35,14 @@ class JwtUtilTest {
 
         assertTrue(jwtUtil.validateToken(token, "user@example.com"));
         assertFalse(jwtUtil.validateToken(token, "other@example.com"));
+        assertFalse(jwtUtil.validateFileToken(token, "file.png"));
+    }
+
+    @Test
+    void rejectsFileTokenAsAccessToken() {
+        String fileToken = jwtUtil.generateFileToken("user@example.com", "file.png");
+
+        assertFalse(jwtUtil.isTokenValid(fileToken));
+        assertFalse(jwtUtil.validateToken(fileToken, "user@example.com"));
     }
 }

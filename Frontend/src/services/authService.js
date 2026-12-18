@@ -43,6 +43,15 @@ const authService = {
     }
   },
 
+  async getCurrentUser() {
+    try {
+      const response = await api.get("/chatapp/me");
+      return response.data;
+    } catch (error) {
+      throw new Error(handleApiError(error, "Session verification failed"));
+    }
+  },
+
   async checkStatus(email) {
     if (!email) {
       throw new Error("Email is required");

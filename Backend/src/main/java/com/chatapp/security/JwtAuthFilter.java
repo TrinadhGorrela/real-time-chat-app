@@ -46,14 +46,19 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         }
 
         if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            String normalizedUsername = username.trim().toLowerCase();
-            UserDetails userDetails = userDetailsService.loadUserByUsername(normalizedUsername);
+            try {
+                String normalizedUsername = username.trim().toLowerCase();
+                UserDetails userDetails = userDetailsService.loadUserByUsername(normalizedUsername);
 
-            if (jwtUtil.validateToken(token, userDetails.getUsername())) {
-                UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
-                        userDetails, null, userDetails.getAuthorities());
-                authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                SecurityContextHolder.getContext().setAuthentication(authToken);
+                if (jwtUtil.validateToken(token, userDetails.getUsername())) {
+                    UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
+                            userDetails, null, userDetails.getAuthorities());
+                    authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                    SecurityContextHolder.getContext().setAuthentication(authToken);
+                }
+            } catch (Exception e) {
+                SecurityContextHolder.clearContext();
+                log.debug("Rejected JWT authentication on {}: {}", request.getRequestURI(), e.getMessage());
             }
         }
         filterChain.doFilter(request, response);

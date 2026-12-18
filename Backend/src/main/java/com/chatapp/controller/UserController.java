@@ -41,6 +41,11 @@ public class UserController {
         return ResponseEntity.ok(userService.authenticateUser(request));
     }
 
+    @GetMapping("/me")
+    public ResponseEntity<UserResponse> getCurrentUser(Principal principal) {
+        return ResponseEntity.ok(userService.getCurrentUser(principalEmail(principal)));
+    }
+
     @PostMapping("/request")
     public ResponseEntity<?> sendFriendRequest(
             @Valid @RequestBody FriendRequest request,

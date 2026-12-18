@@ -1,6 +1,6 @@
 package com.chatapp.dto;
 
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -17,7 +17,7 @@ public class MessageResponse {
     private String receiver;
     private String content;
     private String status;
-    private LocalDateTime timestamp;
+    private OffsetDateTime timestamp;
     private String messageType;
     private String fileUrl;
     private String fileName;

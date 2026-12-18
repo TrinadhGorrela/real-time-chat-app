@@ -14,6 +14,8 @@ import com.chatapp.repository.MessageRepository;
 import com.chatapp.repository.UserRepository;
 import com.chatapp.security.JwtUtil;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -171,7 +173,7 @@ public class UserService {
         return userRepository.findByEmailIn(friendEmails).stream()
                 .map(user -> {
                     UserResponse response = toResponse(user);
-                    response.setLastMessageTime(lastMessages.get(user.getEmail()));
+                    response.setLastMessageTime(toUtc(lastMessages.get(user.getEmail())));
                     response.setUnreadCount(unreadCounts.getOrDefault(user.getEmail(), 0));
                     return response;
                 })
@@ -218,7 +220,7 @@ public class UserService {
         Map<String, Object> response = new HashMap<>();
         response.put("email", user.getEmail());
         response.put("isOnline", user.isOnline());
-        response.put("lastSeen", user.getLastSeen() != null ? user.getLastSeen().toString() : null);
+        response.put("lastSeen", user.getLastSeen() != null ? user.getLastSeen().atOffset(ZoneOffset.UTC).toString() : null);
         return response;
     }
 
@@ -245,16 +247,29 @@ public class UserService {
         return toResponse(userRepository.save(user));
     }
 
+    public UserResponse getCurrentUser(String callerEmail) {
+        String myEmail = accessService.normalizeEmail(callerEmail);
+        User user = userRepository.findByEmail(myEmail);
+        if (user == null) {
+            throw new UserNotFoundException("User not found");
+        }
+        return toResponse(user);
+    }
+
     private UserResponse toResponse(User user) {
         return UserResponse.builder()
                 .id(user.getId())
                 .name(user.getName())
                 .email(user.getEmail())
                 .isOnline(user.isOnline())
-                .lastSeen(user.getLastSeen())
-                .lastMessageTime(user.getLastMessageTime())
+                .lastSeen(toUtc(user.getLastSeen()))
+                .lastMessageTime(toUtc(user.getLastMessageTime()))
                 .unreadCount(user.getUnreadCount())
                 .build();
+    }
+
+    private OffsetDateTime toUtc(LocalDateTime timestamp) {
+        return timestamp == null ? null : timestamp.atOffset(ZoneOffset.UTC);
     }
 
     public static class UserAlreadyExistsException extends RuntimeException {

@@ -7,8 +7,11 @@ import com.chatapp.dto.TypingRequest;
 import com.chatapp.entity.Message;
 import com.chatapp.entity.MessageStatus;
 import com.chatapp.entity.MessageType;
+import com.chatapp.exception.ForbiddenException;
 import com.chatapp.repository.MessageRepository;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -61,7 +64,7 @@ public class ChatService {
         message.setFileSize(request.getFileSize() == null ? 0L : request.getFileSize());
         message.setMessageType(type);
         message.setStatus(MessageStatus.SENT);
-        message.setTimestamp(LocalDateTime.now());
+        message.setTimestamp(LocalDateTime.now(ZoneOffset.UTC));
 
         Message saved = messageRepository.save(message);
         simpMessagingTemplate.convertAndSend(
@@ -97,8 +100,9 @@ public class ChatService {
     public boolean deleteMessage(String caller, Long id) {
         String normalizedCaller = accessService.normalizeEmail(caller);
         return messageRepository.findById(id).map(message -> {
-            accessService.requireParticipant(
-                    normalizedCaller, message.getSender(), message.getReceiver());
+            if (!normalizedCaller.equals(accessService.normalizeEmail(message.getSender()))) {
+                throw new ForbiddenException("Only the sender can delete this message");
+            }
             if (message.getFileUrl() != null && !message.getFileUrl().isBlank()) {
                 fileService.deleteByUrl(message.getFileUrl());
             }
@@ -137,11 +141,15 @@ public class ChatService {
                 .receiver(message.getReceiver())
                 .content(message.getContent())
                 .status(message.getStatus() == null ? null : message.getStatus().name())
-                .timestamp(message.getTimestamp())
+                .timestamp(toUtc(message.getTimestamp()))
                 .messageType(message.getMessageType() == null ? null : message.getMessageType().name())
                 .fileUrl(fileService.signUrl(message.getFileUrl(), viewerEmail))
                 .fileName(message.getFileName())
                 .fileSize(message.getFileSize())
                 .build();
+    }
+
+    private OffsetDateTime toUtc(LocalDateTime timestamp) {
+        return timestamp == null ? null : timestamp.atOffset(ZoneOffset.UTC);
     }
 }

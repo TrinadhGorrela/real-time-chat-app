@@ -10,6 +10,7 @@ import ConfirmModal from "../modals/ConfirmModal";
 import MediaModal from "../modals/MediaModal";
 import chatService from "../../services/chatService";
 import authService from "../../services/authService";
+import { formatters } from "../../utils/dateFormatter";
 import { getErrorMessage } from "../../utils/errorMessage";
 import styles from "./ChatArea.module.css";
 
@@ -47,6 +48,7 @@ const ChatArea = ({
   const messagesEndRef = useRef(null);
   const incomingTypingTimeoutRef = useRef(null);
   const outgoingTypingTimeoutRef = useRef(null);
+  const outgoingTypingTargetRef = useRef(null);
   const hasUnreadIncomingRef = useRef(false);
 
   const activeContactRef = useRef(activeContact);
@@ -54,6 +56,29 @@ const ChatArea = ({
     activeContactRef.current = activeContact;
     hasUnreadIncomingRef.current = false;
   }, [activeContact]);
+
+  useEffect(() => {
+    const contactEmail = activeContact?.email;
+    const userEmail = user?.email;
+    return () => {
+      if (incomingTypingTimeoutRef.current) {
+        clearTimeout(incomingTypingTimeoutRef.current);
+        incomingTypingTimeoutRef.current = null;
+      }
+      if (outgoingTypingTimeoutRef.current) {
+        clearTimeout(outgoingTypingTimeoutRef.current);
+        outgoingTypingTimeoutRef.current = null;
+      }
+      if (outgoingTypingTargetRef.current && contactEmail && userEmail && connected) {
+        send("/app/chat.typing", {
+          sender: userEmail,
+          receiver: outgoingTypingTargetRef.current,
+          isTyping: false,
+        });
+        outgoingTypingTargetRef.current = null;
+      }
+    };
+  }, [activeContact?.email, connected, send, user?.email]);
 
   useEffect(() => {
     if (!activeContact || !user) return;
@@ -290,16 +315,19 @@ const ChatArea = ({
 
   const handleTyping = () => {
     if (!activeContact || !user || !connected) return;
+    const targetEmail = activeContact.email;
+    outgoingTypingTargetRef.current = targetEmail;
     send("/app/chat.typing", {
       sender: user.email,
-      receiver: activeContact.email,
+      receiver: targetEmail,
       isTyping: true,
     });
     clearTimeout(outgoingTypingTimeoutRef.current);
     outgoingTypingTimeoutRef.current = setTimeout(() => {
+      outgoingTypingTargetRef.current = null;
       send("/app/chat.typing", {
         sender: user.email,
-        receiver: activeContact.email,
+        receiver: targetEmail,
         isTyping: false,
       });
     }, 3000);
@@ -344,7 +372,7 @@ const ChatArea = ({
     const grouped = [];
     let lastKey = null;
     messages.forEach((msg) => {
-      const d = new Date(msg.timestamp || Date.now());
+      const d = formatters.parseTimestamp(msg.timestamp) || new Date();
       const key = d.toDateString();
       if (key !== lastKey) {
         grouped.push({ type: "date", date: d });

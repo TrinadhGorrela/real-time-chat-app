@@ -1,6 +1,7 @@
 import UserItem from "./UserItem";
 import SearchBar from "./SearchBar";
 import { useState, useRef, useEffect, useMemo } from "react";
+import { formatters } from "../../utils/dateFormatter";
 import styles from "./Sidebar.module.css";
 
 const Sidebar = ({
@@ -55,7 +56,10 @@ const Sidebar = ({
       .filter((c) => c.name.toLowerCase().includes(search.toLowerCase()))
       .sort((a, b) => {
         if (a.lastMessageTime && b.lastMessageTime) {
-          return new Date(b.lastMessageTime) - new Date(a.lastMessageTime);
+          return (
+            (formatters.parseTimestamp(b.lastMessageTime)?.getTime() || 0) -
+            (formatters.parseTimestamp(a.lastMessageTime)?.getTime() || 0)
+          );
         }
         if (a.lastMessageTime) return -1;
         if (b.lastMessageTime) return 1;

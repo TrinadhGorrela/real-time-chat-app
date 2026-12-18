@@ -11,8 +11,17 @@ const ChatHeader = ({
   onClearChat,
 }) => {
   const [showMenu, setShowMenu] = useState(false);
+  const [, setTimeTick] = useState(0);
   const menuRef = useRef(null);
   const kebabBtnRef = useRef(null);
+
+  useEffect(() => {
+    if (status.isOnline || !status.lastSeen) return undefined;
+    const interval = setInterval(() => {
+      setTimeTick((tick) => tick + 1);
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [status.isOnline, status.lastSeen]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {

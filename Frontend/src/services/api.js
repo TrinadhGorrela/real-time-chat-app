@@ -29,7 +29,9 @@ api.interceptors.response.use(
       !isAuthEndpoint &&
       window.location.pathname !== "/login"
     ) {
-      localStorage.clear();
+      localStorage.removeItem("token");
+      localStorage.removeItem("email");
+      localStorage.removeItem("username");
       window.location.href = "/login";
     }
     return Promise.reject(error);
